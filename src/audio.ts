@@ -40,10 +40,19 @@ const MAX_SPEECH_MS = 3500;
 let quietAt = 0;
 export const isSpeaking = (): boolean => performance.now() < quietAt;
 
-export function pronounce(phrase: string): void {
-  if (!('speechSynthesis' in window)) return;
+const voiceFor = (speech: string) => speechSynthesis.getVoices().find((v) => v.lang.replace('_', '-').toLowerCase().startsWith(speech.slice(0, 2)));
+/** Some devices have no Kazakh voice; reading it with another one would teach a wrong sound. */
+export function canPronounce(speech: string): boolean {
+  if (!('speechSynthesis' in window)) return false;
+  const isListed = speechSynthesis.getVoices().length > 0;
+  return isListed ? voiceFor(speech) !== undefined : !speech.startsWith('kk');
+}
+
+export function pronounce(phrase: string, speech: string): void {
+  if (!canPronounce(speech)) return;
   const say = new SpeechSynthesisUtterance(phrase);
-  say.lang = 'en-US';
+  say.lang = speech;
+  say.voice = voiceFor(speech) ?? null;
   say.rate = 0.9;
   quietAt = performance.now() + MAX_SPEECH_MS;
   say.onend = () => (quietAt = performance.now() + ECHO_MS);

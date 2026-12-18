@@ -1,6 +1,6 @@
 # Oki Hook: say it, hook it
 
-A language lesson you answer with a hook. Say the right English word and your cat throws a hook across the river and grabs it.
+A language lesson you answer with a hook. Say the right word and your cat throws a hook across the river and grabs it.
 
 ![Fill in the missing word, build a phrase, lesson result](docs/screens.png)
 
@@ -10,23 +10,27 @@ A language lesson you answer with a hook. Say the right English word and your ca
 - **A challenge link:** finish a lesson, send your score, and your friend plays the same lesson to beat it. No sign-up.
 - **A real lesson:** ten short tasks teach three words, from meeting a word to using it in a phrase.
 
+## Languages and levels
+
+Learn English, Spanish, Kazakh or German. Beginners meet each word first. Intermediate skips the introductions and uses longer phrases with an extra word. Advanced adds phrases by ear and a faster rival.
+
 ## How a lesson works
 
 | Task | What you do |
 | --- | --- |
 | New word | See the picture and the word, then hook it |
 | Listen | Hear a word, hook the right picture |
-| Translate | Hook the English word |
+| Translate | Hook the translation |
 | Fill the gap | Hook the missing word in a sentence |
-| Build a phrase | Hook the words in order |
+| Build a phrase | Hook the words in order, sometimes by ear |
 
-Right answers give 10 XP, plus 5 for speed. A wrong answer costs one of three hearts and the task comes back later. From the fifth task a rival cat throws hooks at you, so drag your cat to dodge.
+Right answers give 10 to 20 XP depending on the level, plus a speed bonus. A wrong answer costs one of three hearts and the task comes back later. A rival cat throws hooks at you, so slide your finger to dodge. A spoken answer finds its own target.
 
 ## What works and what is mocked
 
-- **Works:** voice control, tap control, three lessons with nine words, all five task types, scoring, challenge links, English and Russian interface (`?lang=en`, `?lang=ru`).
+- **Works:** voice control, tap control, four languages, three levels, three lessons with nine words, all task types, scoring, challenge links, English and Russian interface (`?lang=en`, `?lang=ru`).
 - **Mocked:** the "Keep learning in Oki" button. There are no accounts and progress is not saved.
-- **Limits:** the game checks which word you said, not how good your accent is. Voice uses the browser's Web Speech API, which may send audio to the browser's provider. Where it is missing, you play by tapping.
+- **Limits:** the game checks which word you said, not how good your accent is. Voice uses the browser's Web Speech API, which may send audio to the browser's provider. Where it is missing, you play by tapping. Kazakh speech depends on the device: without a Kazakh voice, listening tasks become translation tasks.
 
 ## Run it
 

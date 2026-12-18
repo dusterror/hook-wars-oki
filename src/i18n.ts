@@ -1,34 +1,35 @@
-import { WORDS } from './words';
+import { NAMES, PHRASES, type Lang, type Level } from './content';
 
 const EN = {
-  tagline: 'A language lesson you answer with a hook. Say the word and your cat grabs it.',
+  tagline: 'A language lesson you answer with a hook. Say the word and your cat grabs it. Three hearts, ten tasks.',
   voice: 'Start with my voice', tap: 'Start without a mic', lesson: 'Lesson',
-  rule1: '10 short tasks, 3 new words', rule2: 'A wrong answer costs a heart', rule3: 'Drag the cat to dodge the rival',
-  fine: 'Your browser may send speech to its provider to recognise it. Keys: A and D to move.',
-  learn: 'New word', listen: 'Listen and hook what you hear', translate: 'Hook the English word', fill: 'Hook the missing word', build: 'Hook the words in order',
+  iLearn: 'I want to learn', level0: 'Beginner', level1: 'Intermediate', level2: 'Advanced', menu: 'Language and level',
+  fine: 'Slide your finger, or press A and D, to dodge the rival. Your browser may send speech to its provider to recognise it.',
+  learn: 'New word', listen: 'Listen and hook what you hear', translate: 'Hook the translation', dictate: 'Listen and hook the phrase in order', fill: 'Hook the missing word', build: 'Hook the words in order',
   right: 'Correct!', wrong: 'Not quite', answer: 'Answer:', next: 'Next word:', fast: 'fast!',
   dodge: 'DODGE!', missed: 'Missed! Aim closer', granny: 'NOT GRANNY!', ouch: 'HOOKED!', rival: 'RIVAL STUNNED',
-  allow: 'Allow the microphone', listening: 'Aim and say the answer', blocked: 'No mic access. Tap the answer', unsupported: 'No voice in this browser. Tap the answer', tapMode: 'Tap the answer', heard: 'Heard:',
+  allow: 'Allow the microphone', listening: 'Say the answer out loud', blocked: 'No mic access. Tap the answer', unsupported: 'No voice in this browser. Tap the answer', tapMode: 'Tap the answer', heard: 'Heard:', nolang: 'No voice input for this language. Tap',
   over: 'Out of hearts', done: 'Lesson complete!', beat: 'You beat', leads: 'is still ahead:', accuracy: 'accuracy', time: 'time',
   learned: 'Words from this lesson', name: 'Your name', share: 'Challenge a friend', copied: 'Link copied!', again: 'Try again', nextLesson: 'Next lesson', oki: 'Keep learning in Oki', okiMock: 'Demo: will open these words in Oki', target: 'To beat:', scored: 'scored', dare: 'Can you beat that?',
   message: 'My score in the hook lesson:', failed: 'The game could not load. Please refresh the page.', grannyName: 'granny', repeat: 'Play the sound again',
 };
 export type Strings = typeof EN;
 const RU: Strings = {
-  tagline: 'Урок английского, где отвечаешь крюком. Скажи слово, и кот его притянет.',
+  tagline: 'Урок языка, где отвечаешь крюком. Скажи слово, и кот его притянет. Три сердца, десять заданий.',
   voice: 'Начать с голосом', tap: 'Начать без микрофона', lesson: 'Урок',
-  rule1: '10 коротких заданий, 3 новых слова', rule2: 'Неверный ответ забирает сердце', rule3: 'Двигай кота и уворачивайся от соперника',
-  fine: 'Браузер может отправлять речь своему провайдеру для распознавания. Клавиши A и D двигают кота.',
-  learn: 'Новое слово', listen: 'Послушай и поймай', translate: 'Поймай перевод', fill: 'Поймай пропущенное слово', build: 'Собери фразу по порядку',
+  iLearn: 'Я учу', level0: 'Начинающий', level1: 'Средний', level2: 'Продвинутый', menu: 'Язык и уровень',
+  fine: 'Веди пальцем или жми A и D, чтобы увернуться от соперника. Браузер может отправлять речь своему провайдеру для распознавания.',
+  learn: 'Новое слово', listen: 'Послушай и поймай', translate: 'Поймай перевод', fill: 'Поймай пропущенное слово', build: 'Собери фразу по порядку', dictate: 'Послушай и собери фразу',
   right: 'Правильно!', wrong: 'Неверно', answer: 'Ответ:', next: 'Следующее слово:', fast: 'быстро!',
   dodge: 'УВОРАЧИВАЙСЯ!', missed: 'Мимо! Целься ближе', granny: 'ТОЛЬКО НЕ БАБУШКУ!', ouch: 'ПОЙМАЛИ!', rival: 'СОПЕРНИК ОГЛУШЁН',
-  allow: 'Разреши микрофон', listening: 'Наведи прицел и скажи ответ', blocked: 'Нет микрофона. Жми на ответ', unsupported: 'Тут нет голоса. Жми на ответ', tapMode: 'Жми на правильный ответ', heard: 'Слышу:',
+  allow: 'Разреши микрофон', listening: 'Скажи ответ вслух', blocked: 'Нет микрофона. Жми на ответ', unsupported: 'Тут нет голоса. Жми на ответ', tapMode: 'Жми на правильный ответ', heard: 'Слышу:', nolang: 'Голос для языка недоступен. Жми',
   over: 'Сердца кончились', done: 'Урок пройден!', beat: 'Рекорд побит:', leads: 'пока впереди:', accuracy: 'точность', time: 'время',
   learned: 'Слова этого урока', name: 'Твоё имя', share: 'Бросить вызов другу', copied: 'Ссылка скопирована!', again: 'Ещё раз', nextLesson: 'Следующий урок', oki: 'Учить дальше в Oki', okiMock: 'Демо: откроет эти слова в Oki', target: 'Побей:', scored: '— рекорд', dare: 'Сможешь больше?',
   message: 'Мой результат в уроке с крюком:', failed: 'Игра не загрузилась. Обнови страницу.', grannyName: 'бабушка', repeat: 'Прослушать ещё раз',
 };
 const asked = new URLSearchParams(location.search).get('lang') ?? navigator.language;
-export const lang = asked.toLowerCase().startsWith('ru') ? 'ru' : 'en';
-export const t: Strings = lang === 'ru' ? RU : EN;
-/** Russian meaning of a word; empty for the English interface, where the picture carries it. */
-export const meaning = (id: string): string => (lang === 'ru' ? (WORDS.find((w) => w.id === id)?.ru ?? '') : '');
+export const ui = asked.toLowerCase().startsWith('ru') ? 'ru' : 'en';
+export const t: Strings = ui === 'ru' ? RU : EN;
+/** Meaning in the interface language; empty when that is the language being learned. */
+export const meaning = (word: string, learning: Lang): string => (ui === learning ? '' : (NAMES[word]?.[ui] ?? ''));
+export const phraseMeaning = (word: string, learning: Lang, level: Level): string => (ui === learning ? '' : PHRASES[word]![level][ui]);

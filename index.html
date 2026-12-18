@@ -19,9 +19,9 @@
   <section id="start" class="panel start">
     <p id="challenge" class="challenge" hidden></p>
     <h1>Say it.<br>Hook it.</h1>
-    <p id="lesson" class="lesson"></p>
     <div class="card"><p id="tagline" data-t="tagline"></p>
-      <ul><li class="plus" data-t="rule1"></li><li class="heart" data-t="rule2"></li><li class="clock" data-t="rule3"></li></ul></div>
+      <h2 class="pick-title" data-t="iLearn"></h2><div id="langs" class="pick langs"></div><div id="levels" class="pick levels"></div>
+      <p id="lesson" class="lesson"></p></div>
     <button id="play-voice" class="go" data-t="voice"></button>
     <button id="play-tap" class="plain" data-t="tap"></button>
     <p class="fine" data-t="fine"></p>
@@ -34,7 +34,7 @@
     <input id="name" maxlength="16" autocomplete="nickname">
     <button id="share" class="go blue" data-t="share"></button>
     <input id="link" readonly hidden aria-label="Link">
-    <button id="oki" class="plain" data-t="oki"></button>
+    <div class="row"><button id="menu" class="plain" data-t="menu"></button><button id="oki" class="plain" data-t="oki"></button></div>
   </section>
 </main>
 <script type="module" src="/src/main.ts"></script>

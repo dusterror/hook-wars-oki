@@ -1,42 +1,42 @@
-import { answers, lessonTasks, options, usesSigns, type Task } from './lesson';
-import { GRANNY, GRANNY_HEIGHT, WORDS } from './words';
+import { isPhrase, lessonTasks, options, usesSigns, type Course, type Option, type Task } from './lesson';
+import { GRANNY, GRANNY_HEIGHT, HEIGHTS } from './words';
 
 export const W = 1152;
 export const H = 2048;
 export const HEARTS = 3;
-export const XP = { first: 10, retry: 5, fast: 5 } as const;
-const FAST_SECONDS = 7;
+/** Per level: experience, seconds per word for the speed bonus, and how hard the rival plays. */
+export const RULES = [
+  { first: 10, retry: 5, fast: 5, seconds: 7, rivalFrom: 4, rivalHook: 1150, rest: 1 },
+  { first: 15, retry: 7, fast: 5, seconds: 6, rivalFrom: 2, rivalHook: 1350, rest: 0.8 },
+  { first: 20, retry: 10, fast: 10, seconds: 5, rivalFrom: 1, rivalHook: 1550, rest: 0.6 },
+] as const;
 const FEEDBACK = { right: 1.7, wrong: 3 } as const;
 const GRANNY_FROM = 2;
-const RIVAL_FROM = 4;
 const SIGN_HEIGHT = 130;
-const AIM_ASSIST = 0.24;
+const TAP_REACH = 0.75;
 export const CAT_FEET = 1700;
 export const CAT_H = 430;
 export const RIVAL_FEET = 880;
 export const RIVAL_H = 290;
 const CAT_SPEED = 720;
-const HOOK = { click: 1500, voice: 2300, back: 1900, rival: 1150 } as const;
+const HOOK = { click: 1500, voice: 2300, back: 1900 } as const;
 const REACH = { click: 34, voice: 62 } as const;
 const STUN = { player: 1.2, granny: 1.7, rival: 2.2 } as const;
 const RIVAL_SAFE = 3;
 const WINDUP = 0.75;
-const LANES = [
-  { y: 612, min: 130, max: 260 },
-  { y: 600, min: 400, max: 530 },
-  { y: 612, min: 640, max: 760 },
-  { y: 600, min: 900, max: 1020 },
-  { y: 520, min: 180, max: 970 },
-] as const;
+const ROW = { single: 608, back: 492, front: 622 } as const;
+const GRANNY_LANE = { y: 470, min: 200, max: 950 } as const;
+const PER_ROW = 3;
+const SWAY = 26;
 
-export type Ent = { id: number; word: string; x: number; y: number; h: number; dir: 1 | -1; speed: number; min: number; max: number; sign: boolean };
-export type Hook = { phase: 'idle' | 'out' | 'back'; x: number; y: number; dx: number; dy: number; voice: boolean; caught: Ent | null };
+export type Ent = { id: number; word: string; art: string | null; x: number; y: number; h: number; dir: 1 | -1; speed: number; min: number; max: number; sign: boolean };
+export type Hook = { phase: 'idle' | 'out' | 'back'; x: number; y: number; dx: number; dy: number; voice: boolean; target: number | null; caught: Ent | null };
 export type Sound = 'throw' | 'good' | 'bad' | 'granny' | 'hit' | 'ouch' | 'miss' | 'windup' | 'win';
-export type GameEvent = { sound: Sound; x: number; y: number; label?: Label; word?: string };
+export type GameEvent = { sound: Sound; x: number; y: number; label?: Label; word?: string; art?: string | null };
 export type Label = 'dodge' | 'missed' | 'granny' | 'ouch' | 'rival';
 export type Feedback = { right: boolean; answer: string; picked: string; xp: number; left: number };
 export type World = {
-  t: number; tasks: readonly Task[]; index: number; built: readonly string[]; taskAge: number;
+  course: Course; t: number; tasks: readonly Task[]; index: number; built: readonly string[]; taskAge: number;
   xp: number; hearts: number; combo: number; mistakes: number; feedback: Feedback | null;
   player: { x: number; stun: number; yank: number };
   rival: { x: number; dir: 1 | -1; stun: number; safe: number; cool: number; windup: number; aimX: number };
@@ -45,32 +45,41 @@ export type World = {
 export type Input = { move: number; aimX: number; aimY: number; fire: 'click' | 'voice' | null; moveTo: number | null };
 export type Rng = () => number;
 
-const IDLE: Hook = { phase: 'idle', x: 0, y: 0, dx: 0, dy: 0, voice: false, caught: null };
+const IDLE: Hook = { phase: 'idle', x: 0, y: 0, dx: 0, dy: 0, voice: false, target: null, caught: null };
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const addOnce = (xs: readonly string[], x: string) => (xs.includes(x) ? xs : [...xs, x]);
 
 export const catHand = (x: number) => ({ x: x - 165, y: CAT_FEET - CAT_H * 0.5 });
 export const rivalHand = (x: number) => ({ x: x + 92, y: RIVAL_FEET - RIVAL_H * 0.82 });
 
-function spawn(id: number, lane: number, word: string, sign: boolean, rng: Rng): Ent {
-  const l = LANES[lane]!;
-  const h = word === GRANNY ? GRANNY_HEIGHT : sign ? SIGN_HEIGHT : WORDS.find((w) => w.id === word)!.height;
-  return { id, word, x: l.min + rng() * (l.max - l.min), y: l.y, h, dir: rng() < 0.5 ? 1 : -1, speed: word === GRANNY ? 110 : 45, min: l.min, max: l.max, sign };
+/** Spreads items evenly; boards use two rows so that long words stay readable. */
+function place(items: readonly Option[], sign: boolean, firstId: number, rng: Rng): readonly Ent[] {
+  const perRow = !sign || items.length <= PER_ROW ? items.length : Math.ceil(items.length / 2);
+  const isSingle = perRow === items.length;
+  return items.map((o, i): Ent => {
+    const inBack = !isSingle && i < perRow;
+    const count = isSingle || inBack ? perRow : items.length - perRow;
+    const x = (W / count) * ((isSingle || inBack ? i : i - perRow) + 0.5);
+    return {
+      id: firstId + i, word: o.text, art: o.art, x, y: isSingle ? ROW.single : inBack ? ROW.back : ROW.front,
+      h: sign ? SIGN_HEIGHT : HEIGHTS[o.art!]!, dir: rng() < 0.5 ? 1 : -1, speed: 24, min: x - SWAY, max: x + SWAY, sign,
+    };
+  });
 }
+const granny = (id: number): Ent => ({ id, word: GRANNY, art: GRANNY, x: GRANNY_LANE.min, h: GRANNY_HEIGHT, dir: 1, speed: 110, sign: false, ...GRANNY_LANE });
 
 /** Puts the current task's characters on the far bank. */
 function setTask(w: World, index: number, rng: Rng): World {
   const task = w.tasks[index];
   if (!task) return { ...w, index, feedback: null };
-  const sign = usesSigns(task.kind);
-  const items = options(task, rng).map((word, i) => spawn(index * 10 + i, i, word, sign, rng));
-  const granny = index >= GRANNY_FROM ? [spawn(index * 10 + 9, LANES.length - 1, GRANNY, false, rng)] : [];
-  return { ...w, index, built: [], taskAge: 0, feedback: null, ents: [...granny, ...items] };
+  const items = place(options(task, w.course, rng), usesSigns(task.kind), index * 10, rng);
+  const ents = index >= GRANNY_FROM ? [granny(index * 10 + 9), ...items] : items;
+  return { ...w, index, built: [], taskAge: 0, feedback: null, ents };
 }
 
-export function createWorld(lesson: number, rng: Rng): World {
+export function createWorld(course: Course, rng: Rng): World {
   const blank: World = {
-    t: 0, tasks: lessonTasks(lesson), index: 0, built: [], taskAge: 0, xp: 0, hearts: HEARTS, combo: 0, mistakes: 0, feedback: null,
+    course, t: 0, tasks: lessonTasks(course), index: 0, built: [], taskAge: 0, xp: 0, hearts: HEARTS, combo: 0, mistakes: 0, feedback: null,
     player: { x: W / 2 + 60, stun: 0, yank: 0 },
     rival: { x: W / 2, dir: 1, stun: 0, safe: 0, cool: 2, windup: 0, aimX: 0 },
     ents: [], hook: IDLE, rivalHook: IDLE, weak: [], events: [],
@@ -80,18 +89,19 @@ export function createWorld(lesson: number, rng: Rng): World {
 
 export const currentTask = (w: World): Task => w.tasks[Math.min(w.index, w.tasks.length - 1)]!;
 /** The word that has to be hooked right now. */
-export const expected = (w: World): string => answers(currentTask(w))[w.built.length] ?? '';
+export const expected = (w: World): string => currentTask(w).answer[w.built.length] ?? '';
 export const progress = (w: World): number => w.index / w.tasks.length;
-const isFirst = (w: World) => w.index === 0;
+/** The very first beginner task cannot be failed: it teaches the throw. */
+export const isFirst = (w: World) => w.index === 0 && currentTask(w).kind === 'learn';
 
 const emit = (w: World, e: GameEvent): World => ({ ...w, events: [...w.events, e] });
 
 function land(w: World, e: Ent): World {
   const at = catHand(w.player.x);
   const task = currentTask(w);
-  const full = answers(task);
+  const full = task.answer;
   if (e.word !== expected(w)) {
-    const building = task.kind === 'build';
+    const building = isPhrase(task.kind);
     const isGranny = e.word === GRANNY;
     const wrong: World = {
       ...w, combo: 0, hearts: w.hearts - 1, mistakes: w.mistakes + 1, weak: addOnce(w.weak, task.word),
@@ -103,34 +113,52 @@ function land(w: World, e: Ent): World {
     return emit(wrong, { sound: isGranny ? 'granny' : 'bad', ...at, ...(isGranny ? { label: 'granny' as const } : {}) });
   }
   const built = [...w.built, e.word];
-  if (built.length < full.length) return emit({ ...w, built }, { sound: 'good', ...at, word: e.word });
-  const xp = (task.retry ? XP.retry : XP.first) + (w.taskAge < FAST_SECONDS * full.length ? XP.fast : 0);
+  if (built.length < full.length) return emit({ ...w, built }, { sound: 'good', ...at, word: e.word, art: e.art });
+  const rules = RULES[w.course.level];
+  const xp = (task.retry ? rules.retry : rules.first) + (w.taskAge < rules.seconds * full.length ? rules.fast : 0);
   const done: World = { ...w, built, xp: w.xp + xp, combo: w.combo + 1, feedback: { right: true, answer: full.join(' '), picked: e.word, xp, left: FEEDBACK.right } };
-  return emit(done, { sound: 'win', ...at, word: full.join(' ') });
+  return emit(done, { sound: 'win', ...at, word: full.join(' '), art: e.art });
 }
 
 function movePlayer(w: World, dt: number, input: Input): World {
   const p = w.player;
   const stun = Math.max(0, p.stun - dt);
   const yank = Math.max(0, p.yank - dt);
-  if (stun > 0 || w.hook.phase !== 'idle') return { ...w, player: { ...p, stun, yank } };
+  if (stun > 0) return { ...w, player: { ...p, stun, yank } };
   const gap = input.moveTo === null ? 0 : input.moveTo - p.x;
   const step = input.moveTo === null ? input.move * CAT_SPEED * dt : clamp(gap, -CAT_SPEED * dt, CAT_SPEED * dt);
   return { ...w, player: { x: clamp(p.x + step, 230, W - 170), stun, yank } };
 }
 
+const centre = (e: Ent) => ({ x: e.x, y: e.y - e.h / 2 });
+
+/** A spoken answer finds its own target; a tap picks the nearest item under the finger. */
+function chooseTarget(w: World, input: Input): Ent | undefined {
+  if (input.fire === 'voice' || isFirst(w)) return w.ents.find((e) => e.word === expected(w));
+  const near = w.ents
+    .map((e) => ({ e, d: Math.hypot(input.aimX - e.x, input.aimY - centre(e).y) }))
+    .filter(({ e, d }) => d < e.h * TAP_REACH)
+    .sort((a, b) => a.d - b.d);
+  return near[0]?.e;
+}
+
 function throwHook(w: World, input: Input): World {
   if (!input.fire || w.hook.phase !== 'idle' || w.player.stun > 0) return w;
   const from = catHand(w.player.x);
-  const raw = { x: input.aimX - from.x, y: Math.min(input.aimY, from.y - 200) - from.y };
-  // Speaking while aiming is hard, so a shouted hook bends towards a nearly aimed target.
-  const target = input.fire === 'voice' || isFirst(w) ? w.ents.find((e) => e.word === expected(w)) : undefined;
-  const to = target && { x: target.x - from.x, y: target.y - target.h / 2 - from.y };
-  const assisted = to && (isFirst(w) || Math.abs(Math.atan2(to.x, -to.y) - Math.atan2(raw.x, -raw.y)) < AIM_ASSIST);
-  const { x: dx, y: dy } = assisted ? to : raw;
-  const len = Math.hypot(dx, dy);
-  const hook: Hook = { phase: 'out', ...from, dx: dx / len, dy: dy / len, voice: input.fire === 'voice', caught: null };
+  const target = chooseTarget(w, input);
+  const to = target ? centre(target) : { x: input.aimX, y: Math.min(input.aimY, from.y - 200) };
+  const len = Math.hypot(to.x - from.x, to.y - from.y);
+  const hook: Hook = { phase: 'out', ...from, dx: (to.x - from.x) / len, dy: (to.y - from.y) / len, voice: input.fire === 'voice', target: target?.id ?? null, caught: null };
   return emit({ ...w, hook }, { sound: 'throw', ...from });
+}
+
+/** Keeps a targeted hook pointed at its moving target. */
+function steer(h: Hook, ents: readonly Ent[]): Hook {
+  const target = ents.find((e) => e.id === h.target);
+  if (!target) return h;
+  const to = centre(target);
+  const len = Math.hypot(to.x - h.x, to.y - h.y) || 1;
+  return { ...h, dx: (to.x - h.x) / len, dy: (to.y - h.y) / len };
 }
 
 function flyHook(w: World, dt: number): World {
@@ -145,14 +173,15 @@ function flyHook(w: World, dt: number): World {
     return h.caught ? land(done, h.caught) : done;
   }
   const speed = h.voice ? HOOK.voice : HOOK.click;
-  const next = { ...h, x: h.x + h.dx * speed * dt, y: h.y + h.dy * speed * dt };
+  const aimed = steer(h, w.ents);
+  const next = { ...aimed, x: h.x + aimed.dx * speed * dt, y: h.y + aimed.dy * speed * dt };
   const reach = h.voice ? REACH.voice : REACH.click;
-  const rivalHit = w.index >= RIVAL_FROM && w.rival.safe <= 0 && Math.abs(next.x - w.rival.x) < 80 + reach / 2 && next.y < RIVAL_FEET && next.y > RIVAL_FEET - RIVAL_H;
+  const rivalHit = showsRival(w) && w.rival.safe <= 0 && Math.abs(next.x - w.rival.x) < 80 + reach / 2 && next.y < RIVAL_FEET && next.y > RIVAL_FEET - RIVAL_H;
   if (rivalHit) {
     const rival = { ...w.rival, stun: STUN.rival, safe: STUN.rival + RIVAL_SAFE, windup: 0 };
     return emit({ ...w, rival, hook: { ...next, phase: 'back' } }, { sound: 'hit', x: next.x, y: next.y, label: 'rival' });
   }
-  const caught = w.ents.find((e) => (!isFirst(w) || e.word === expected(w)) && Math.hypot(next.x - e.x, next.y - (e.y - e.h / 2)) < e.h * 0.42 + reach);
+  const caught = w.ents.find((e) => (h.target === null || e.id === h.target) && Math.hypot(next.x - e.x, next.y - (e.y - e.h / 2)) < e.h * 0.42 + reach);
   if (caught) {
     const grabbed = { ...w, ents: w.ents.filter((e) => e.id !== caught.id), hook: { ...next, phase: 'back' as const, caught } };
     return emit(grabbed, { sound: 'hit', x: next.x, y: next.y });
@@ -173,7 +202,7 @@ function stepRival(w: World, dt: number, rng: Rng): World {
     const dy = to.y - from.y;
     const len = Math.hypot(dx, dy);
     const rivalHook: Hook = { ...IDLE, phase: 'out', ...from, dx: dx / len, dy: dy / len };
-    return emit({ ...w, rivalHook, rival: { ...r, windup: 0, cool: 1.8 + rng() * 1.6 } }, { sound: 'throw', ...from });
+    return emit({ ...w, rivalHook, rival: { ...r, windup: 0, cool: (1.8 + rng() * 1.6) * RULES[w.course.level].rest } }, { sound: 'throw', ...from });
   }
   const cool = r.cool - dt;
   if (cool <= 0) return emit({ ...w, rival: { ...r, cool: 0, windup: WINDUP, aimX: w.player.x } }, { sound: 'windup', x: w.player.x, y: CAT_FEET - CAT_H, label: 'dodge' });
@@ -192,7 +221,7 @@ function flyRivalHook(w: World, dt: number): World {
     if (d <= move) return { ...w, rivalHook: IDLE };
     return { ...w, rivalHook: { ...h, x: h.x + ((hand.x - h.x) / d) * move, y: h.y + ((hand.y - h.y) / d) * move } };
   }
-  const next = { ...h, x: h.x + h.dx * HOOK.rival * dt, y: h.y + h.dy * HOOK.rival * dt };
+  const next = { ...h, x: h.x + h.dx * RULES[w.course.level].rivalHook * dt, y: h.y + h.dy * RULES[w.course.level].rivalHook * dt };
   const hits = w.player.stun <= 0 && Math.abs(next.x - w.player.x) < 135 && next.y > CAT_FEET - CAT_H * 0.8 && next.y < CAT_FEET;
   if (hits) {
     const player = { ...w.player, stun: STUN.player, yank: STUN.player };
@@ -208,7 +237,7 @@ const walk = (e: Ent, dt: number): Ent => {
 };
 
 export const isOver = (w: World): boolean => !w.feedback && (w.hearts <= 0 || w.index >= w.tasks.length);
-export const showsRival = (w: World): boolean => w.index >= RIVAL_FROM;
+export const showsRival = (w: World): boolean => w.index >= RULES[w.course.level].rivalFrom;
 
 /** Counts the answer panel down, then opens the next task. */
 function stepFeedback(w: World, f: Feedback, dt: number, rng: Rng): World {
@@ -216,7 +245,7 @@ function stepFeedback(w: World, f: Feedback, dt: number, rng: Rng): World {
   const waiting = { ...w, player, rivalHook: IDLE, rival: { ...w.rival, windup: 0 } };
   if (f.left > dt) return { ...waiting, feedback: { ...f, left: f.left - dt } };
   const closed = { ...waiting, feedback: null };
-  const keepBuilding = !f.right && currentTask(w).kind === 'build';
+  const keepBuilding = !f.right && isPhrase(currentTask(w).kind);
   return w.hearts <= 0 || keepBuilding ? closed : setTask(closed, w.index + 1, rng);
 }
 

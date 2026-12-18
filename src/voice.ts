@@ -1,3 +1,4 @@
+import type { Lang } from './content';
 import { isSaid, tokens } from './words';
 
 type Alt = { transcript: string };
@@ -8,8 +9,8 @@ type Recognition = {
   onerror: ((e: { error: string }) => void) | null; onstart: (() => void) | null;
   start(): void; abort(): void;
 };
-export type VoiceState = 'listening' | 'blocked' | 'unsupported';
-type Options = { expected: () => string; isMuted: () => boolean; onWord: () => void; onHeard: (text: string) => void; onState: (s: VoiceState) => void };
+export type VoiceState = 'listening' | 'blocked' | 'unsupported' | 'nolang';
+type Options = { lang: Lang; speech: string; expected: () => string; isMuted: () => boolean; onWord: () => void; onHeard: (text: string) => void; onState: (s: VoiceState) => void };
 
 const RESTART_MS = 250;
 const FATAL = ['not-allowed', 'service-not-allowed', 'audio-capture'];
@@ -25,7 +26,7 @@ export function listen(o: Options): () => void {
   let active = true;
   let used = { index: -1, count: 0 };
   const rec = new Api();
-  rec.lang = 'en-US';
+  rec.lang = o.speech;
   rec.continuous = true;
   rec.interimResults = true;
   rec.maxAlternatives = 3;
@@ -45,15 +46,16 @@ export function listen(o: Options): () => void {
         continue;
       }
       o.onHeard(alts[0]!.slice(skip).join(' '));
-      if (!isSaid(fresh, o.expected())) continue;
+      if (!isSaid(fresh, o.expected(), o.lang)) continue;
       used = { index: i, count: alts[0]!.length };
       o.onWord();
     }
   };
   rec.onerror = (e) => {
-    if (!FATAL.includes(e.error)) return;
+    const noLanguage = e.error === 'language-not-supported';
+    if (!noLanguage && !FATAL.includes(e.error)) return;
     active = false;
-    o.onState('blocked');
+    o.onState(noLanguage ? 'nolang' : 'blocked');
   };
   rec.onend = () => {
     if (active) window.setTimeout(() => active && rec.start(), RESTART_MS);

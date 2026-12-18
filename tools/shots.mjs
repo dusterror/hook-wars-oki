@@ -1,12 +1,14 @@
-// Plays whole lessons in Chrome against the dev server: node tools/shots.mjs <url> <outdir>
+// Plays whole lessons in Chrome. Serve a debug build first:
+// npx vite build --mode debug --outDir /tmp/oki && npx vite preview --outDir /tmp/oki
+// node tools/shots.mjs <url> <outdir>
 import { chromium } from 'playwright-core';
 const [url, out] = process.argv.slice(2);
 const browser = await chromium.launch({ channel: 'chrome' });
 const errors = [];
 const WORLD = { w: 1152, h: 2048 };
 
-async function lesson(name, query, viewport, useVoice) {
-  const page = await browser.newPage({ viewport });
+async function lesson(name, query, viewport, useVoice, touchOnly = false, choose = []) {
+  const page = await browser.newPage({ viewport, hasTouch: touchOnly, isMobile: touchOnly });
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && errors.push(`${name}: ${m.text()}`));
   await page.clock.install();
@@ -15,6 +17,7 @@ async function lesson(name, query, viewport, useVoice) {
   });
   await page.goto(url + query, { waitUntil: 'networkidle' });
   await page.clock.runFor(300);
+  for (const label of choose) await page.getByRole('button', { name: label, exact: true }).click();
   await page.screenshot({ path: `${out}/${name}-start.png` });
   await page.click(useVoice ? '#play-voice' : '#play-tap');
   const box = await page.locator('#game').boundingBox();
@@ -32,9 +35,8 @@ async function lesson(name, query, viewport, useVoice) {
     if (s.feedback || !s.idle || !s.at) continue;
     if (s.kind !== 'build' || s.built === 2) await shot(s.kind);
     const to = [box.x + (s.at.x / WORLD.w) * box.width, box.y + (s.at.y / WORLD.h) * box.height];
-    if (!useVoice || s.slip) await page.mouse.click(...to);
+    if (!useVoice || s.slip) await (touchOnly ? page.touchscreen.tap(...to) : page.mouse.click(...to));
     else {
-      await page.mouse.move(...to);
       await page.evaluate((word) => {
         const n = window.said++;
         window.rec.onresult({ resultIndex: n, results: Array.from({ length: n + 1 }, () => [{ transcript: word }]) });
@@ -44,11 +46,14 @@ async function lesson(name, query, viewport, useVoice) {
   }
   await page.clock.runFor(300);
   await shot('result');
+  if (useVoice) console.log(name, 'recogniser language:', await page.evaluate(() => window.rec.lang));
   console.log(name, '|', await page.textContent('#result-title'), '| XP', await page.textContent('#result-score'), await page.textContent('#result-accuracy'), await page.textContent('#result-time'));
 }
+const PHONE = { width: 390, height: 700 };
 const runs = await Promise.allSettled([
-  lesson('ru', '?lang=ru&beat=90&by=Aida', { width: 390, height: 844 }, true),
-  lesson('en', '?lang=en', { width: 1280, height: 800 }, false),
+  lesson('kk', '?lang=ru', PHONE, true, false, ['Қазақша', 'Начинающий']),
+  lesson('es', '?lang=ru&beat=90&by=Aida&learn=es&level=1&lesson=1', PHONE, true),
+  lesson('de', '?lang=en&beat=90&by=Aida&learn=de&level=2&lesson=2', PHONE, false, true),
 ]);
 console.log('errors:', errors, runs.filter((r) => r.status === 'rejected').map((r) => r.reason.message.slice(0, 400)));
 await browser.close();

@@ -2,17 +2,22 @@ import '@fontsource/fredoka/500.css';
 import '@fontsource/fredoka/700.css';
 import '@fontsource/nunito/800.css';
 import './style.css';
-import { isSpeaking, play, pronounce, unlockAudio } from './audio';
+import { canPronounce, isSpeaking, play, pronounce, unlockAudio } from './audio';
 import { challengeUrl, readChallenge } from './challenge';
 import { draw, loadArt, NO_FX, stepFx, type Art, type Fx } from './render';
-import { lang, meaning, t } from './i18n';
-import { LESSONS, SENTENCES } from './lesson';
+import { LANGS, LESSONS, LEVELS } from './content';
+import { meaning, phraseMeaning, t, ui } from './i18n';
+import { isPhrase, lessonWords, nameOf, phraseOf, type Course } from './lesson';
 import { listen, type VoiceState } from './voice';
 import { createWorld, currentTask, expected, H, HEARTS, isOver, progress, step, W, type Input, type World } from './world';
 
 const MAX_DT = 1 / 30;
 const MOVE_ZONE = 1180;
-const BLANK = '____';
+const DRAG_START = 28;
+const DRAG_GAIN = 1.5;
+const BLANK = '___';
+const LONG_PROMPT = 22;
+const STORE = 'oki-hook-course';
 const SOUND_DELAY = 350;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('game');
@@ -21,15 +26,17 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const rival = readChallenge(location.search);
 const keys = new Set<string>();
 
-let world: World = createWorld(0, Math.random);
 let fx: Fx = NO_FX;
 let running = false;
 let aim = { x: W / 2, y: 520 };
 let moveTo: number | null = null;
+let usesMouse = false;
+let touch: { x: number; y: number; catX: number; moved: boolean } | null = null;
 let fire: Input['fire'] = null;
 let stopVoice = () => {};
 let voiceOn = false;
-let lesson = rival?.lesson ?? 0;
+let course: Course = rival ? { lang: rival.lang, level: rival.level, lesson: rival.lesson, canHear: true } : savedCourse();
+let world: World = createWorld(course, Math.random);
 let shownTask = -1;
 
 const text = (id: string, value: string) => {
@@ -37,28 +44,35 @@ const text = (id: string, value: string) => {
   if (el.textContent !== value) el.textContent = value;
 };
 
+const speech = () => LANGS.find((l) => l.id === course.lang)!.speech;
+const isDuel = () => rival !== null && rival.lesson === course.lesson && rival.lang === course.lang && rival.level === course.level;
+
 /** Opens a task: instruction, picture and sound. The sentence itself is kept up to date by syncHud. */
 function showTask(): void {
   shownTask = world.index;
-  const { kind, word } = currentTask(world);
-  const hasPicture = kind === 'learn' || (lang === 'en' && kind !== 'listen' && kind !== 'build');
+  const { kind, word, answer } = currentTask(world);
+  const hasMeaning = meaning(word, course.lang) !== '';
+  const hasPicture = kind === 'learn' || (!hasMeaning && (kind === 'translate' || kind === 'fill'));
+  const isAudio = kind === 'listen' || kind === 'dictate' || kind === 'learn';
   text('ask', t[kind]);
   $('task-img').hidden = !hasPicture;
   if (hasPicture) $<HTMLImageElement>('task-img').src = `/art/${word}.webp`;
-  $('sound').hidden = kind !== 'listen' && kind !== 'learn';
-  if (!$('sound').hidden) window.setTimeout(() => pronounce(word), SOUND_DELAY);
+  $('sound').hidden = !isAudio || !course.canHear;
+  if (!$('sound').hidden) window.setTimeout(() => pronounce(answer.join(' '), speech()), SOUND_DELAY);
 }
 
+const sentence = (words: readonly string[]) => words.join(' ').replace(/^./u, (c) => c.toUpperCase());
 function promptText(): { main: string; sub: string } {
-  const { kind, word } = currentTask(world);
-  const s = SENTENCES[word]!;
-  const ru = (line: string) => (lang === 'ru' ? line : '');
+  const { kind, word, answer } = currentTask(world);
+  const translation = phraseMeaning(word, course.lang, course.level);
+  const name = nameOf(word, course.lang);
   switch (kind) {
-    case 'learn': return { main: word, sub: meaning(word) };
+    case 'learn': return { main: name, sub: meaning(word, course.lang) };
     case 'listen': return { main: '', sub: '' };
-    case 'translate': return { main: meaning(word), sub: '' };
-    case 'fill': return { main: `${s.fill[0]} ${world.built[0] ?? BLANK} ${s.fill[1]}`.replace(' .', '.'), sub: ru(s.fillRu) };
-    case 'build': return { main: s.build.map((w, i) => world.built[i] ?? (lang === 'ru' ? BLANK : w)).join(' '), sub: ru(s.buildRu) };
+    case 'translate': return { main: meaning(word, course.lang), sub: '' };
+    case 'fill': return { main: sentence(phraseOf(word, course).map((w) => (w === name ? (world.built[0] ?? BLANK) : w))), sub: translation };
+    case 'dictate': return { main: sentence(answer.map((_, i) => world.built[i] ?? BLANK)), sub: '' };
+    case 'build': return { main: sentence(answer.map((w, i) => world.built[i] ?? (translation ? BLANK : w))), sub: translation };
   }
 }
 
@@ -67,15 +81,18 @@ function syncFeedback(): void {
   $('feedback').hidden = !f;
   if (!f) return;
   $('feedback').dataset.right = String(f.right);
-  const isBuild = currentTask(world).kind === 'build';
+  const { kind, word } = currentTask(world);
+  const isBuild = isPhrase(kind);
+  const sense = !isBuild ? meaning(word, course.lang) : f.right ? phraseMeaning(word, course.lang, course.level) : '';
   text('fb-title', f.right ? `${t.right} +${f.xp} XP` : t.wrong);
-  text('fb-text', f.right ? [f.answer, meaning(f.answer)].filter(Boolean).join(' · ') : `${isBuild ? t.next : t.answer} ${[f.answer, meaning(f.answer)].filter(Boolean).join(' · ')}`);
+  text('fb-text', f.right ? [f.answer, sense].filter(Boolean).join(' · ') : `${isBuild ? t.next : t.answer} ${[f.answer, sense].filter(Boolean).join(' · ')}`);
 }
 
 function syncHud(): void {
   if (world.index !== shownTask && world.index < world.tasks.length) showTask();
   const p = promptText();
   text('prompt', p.main);
+  $('prompt').classList.toggle('long', p.main.length > LONG_PROMPT);
   text('meaning', p.sub);
   text('score', String(world.xp));
   text('hearts', '♥'.repeat(world.hearts) + '♡'.repeat(HEARTS - world.hearts));
@@ -87,11 +104,11 @@ function syncHud(): void {
 }
 
 function wordChips(): void {
-  const items = LESSONS[lesson % LESSONS.length]!.map((w) => {
+  const items = lessonWords(course.lesson).map((w) => {
     const b = document.createElement('button');
     b.className = world.weak.includes(w) ? 'chip weak' : 'chip';
-    b.textContent = [w, meaning(w)].filter(Boolean).join(' · ');
-    b.onclick = () => pronounce(w);
+    b.textContent = [nameOf(w, course.lang), meaning(w, course.lang)].filter(Boolean).join(' · ');
+    b.onclick = () => pronounce(nameOf(w, course.lang), speech());
     return b;
   });
   $('words').replaceChildren(...items);
@@ -101,8 +118,7 @@ const passed = () => world.hearts > 0;
 function finish(): void {
   running = false;
   stopVoice();
-  const isDuel = rival !== null && rival.lesson === lesson;
-  const duel = isDuel && (world.xp > rival.score ? `${t.beat} ${rival.score} XP` : `${rival.by} ${t.leads} ${rival.score} XP`);
+  const duel = rival && isDuel() && (world.xp > rival.score ? `${t.beat} ${rival.score} XP` : `${rival.by} ${t.leads} ${rival.score} XP`);
   text('result-title', !passed() ? t.over : duel || t.done);
   text('result-score', String(world.xp));
   const tried = world.index + world.mistakes;
@@ -115,27 +131,69 @@ function finish(): void {
 }
 
 const VOICE_TEXT: Record<VoiceState, string> = {
+  nolang: t.nolang,
   listening: t.listening,
   blocked: t.blocked,
   unsupported: t.unsupported,
 };
+
+function savedCourse(): Course {
+  const fallback: Course = { lang: 'en', level: 0, lesson: 0, canHear: true };
+  try {
+    const [lang, level] = (localStorage.getItem(STORE) ?? '').split(':');
+    return { ...fallback, lang: LANGS.find((l) => l.id === lang)?.id ?? 'en', level: LEVELS.find((l) => String(l) === level) ?? 0 };
+  } catch {
+    return fallback; // Storage can be blocked in private windows.
+  }
+}
+
+function pick(next: Partial<Course>): void {
+  course = { ...course, ...next, lesson: 0 };
+  try {
+    localStorage.setItem(STORE, `${course.lang}:${course.level}`);
+  } catch {
+    // The choice still applies to this visit.
+  }
+  drawPickers();
+}
+
+function picker(id: string, items: readonly { label: string; on: boolean; choose: () => void }[]): void {
+  $(id).replaceChildren(...items.map((i) => {
+    const b = document.createElement('button');
+    b.textContent = i.label;
+    b.setAttribute('aria-pressed', String(i.on));
+    b.onclick = i.choose;
+    return b;
+  }));
+}
+
+function drawPickers(): void {
+  picker('langs', LANGS.map((l) => ({ label: l.name, on: l.id === course.lang, choose: () => pick({ lang: l.id }) })));
+  picker('levels', LEVELS.map((l) => ({ label: t[`level${l}`], on: l === course.level, choose: () => pick({ level: l }) })));
+  text('lesson', `${t.lesson} ${course.lesson + 1}: ${lessonWords(course.lesson).map((w) => nameOf(w, course.lang)).join(', ')}`);
+  text('goal', rival && isDuel() ? `${t.target} ${rival.score}` : '');
+}
 
 function start(useVoice: boolean): void {
   unlockAudio();
   stopVoice();
   voiceOn = useVoice;
   shownTask = -1;
-  world = createWorld(lesson, Math.random);
+  course = { ...course, canHear: canPronounce(speech()) };
+  world = createWorld(course, Math.random);
   fx = NO_FX;
   fire = null;
   moveTo = null;
   running = true;
   $('start').hidden = $('result').hidden = true;
   $('hud').hidden = false;
+  text('goal', rival && isDuel() ? `${t.target} ${rival.score}` : '');
   $('mic').dataset.state = useVoice ? 'wait' : 'off';
   text('heard', useVoice ? t.allow : t.tapMode);
   stopVoice = useVoice
     ? listen({
+        lang: course.lang,
+        speech: speech(),
         expected: () => expected(world),
         isMuted: () => isSpeaking() || world.feedback !== null,
         onHeard: (said) => text('heard', `${t.heard} “${said.slice(-18)}”`),
@@ -157,12 +215,12 @@ function frame(now: number, last: number, art: Art): void {
     fire = null;
     for (const e of world.events) {
       play(e.sound);
-      if (e.word) pronounce(e.word);
+      if (e.word) pronounce(e.word, speech());
     }
     syncHud();
   }
-  fx = stepFx(fx, running ? world.events : [], dt);
-  draw(ctx, art, world, fx, aim, calm, running);
+  fx = stepFx(fx, running ? world.events : [], dt, course.lang);
+  draw(ctx, art, world, fx, usesMouse && !voiceOn ? aim : null, calm, running);
   if (running && isOver(world)) finish();
   requestAnimationFrame((n) => frame(n, now, art));
 }
@@ -174,7 +232,7 @@ function toWorld(e: PointerEvent): { x: number; y: number } {
 
 async function share(): Promise<void> {
   const name = $<HTMLInputElement>('name').value;
-  const url = challengeUrl(location.href, { score: world.xp, by: name, lesson });
+  const url = challengeUrl(location.href, { score: world.xp, by: name, lesson: course.lesson, lang: course.lang, level: course.level });
   const message = `${t.message} ${world.xp} XP. ${t.dare}`;
   try {
     if (navigator.share && matchMedia('(pointer: coarse)').matches) return await navigator.share({ text: message, url });
@@ -190,18 +248,43 @@ async function share(): Promise<void> {
 function bind(): void {
   canvas.onpointermove = (e) => {
     const p = toWorld(e);
-    if (p.y < MOVE_ZONE) aim = p;
-    if (p.y >= MOVE_ZONE && e.buttons) moveTo = p.x;
+    usesMouse = e.pointerType === 'mouse';
+    if (usesMouse && p.y < MOVE_ZONE) aim = p;
+    if (usesMouse && p.y >= MOVE_ZONE && e.buttons) moveTo = p.x;
+    if (!touch) return;
+    const dx = p.x - touch.x;
+    const moved = touch.moved || Math.abs(dx) > DRAG_START;
+    touch = { ...touch, moved };
+    if (moved) moveTo = touch.catX + dx * DRAG_GAIN;
   };
   canvas.onpointerdown = (e) => {
-    canvas.setPointerCapture(e.pointerId);
     const p = toWorld(e);
-    if (p.y >= MOVE_ZONE) moveTo = p.x;
-    if (p.y >= MOVE_ZONE) return;
+    canvas.setPointerCapture(e.pointerId);
+    usesMouse = e.pointerType === 'mouse';
+    if (!usesMouse) {
+      touch = { ...p, catX: world.player.x, moved: false };
+      return;
+    }
+    if (p.y >= MOVE_ZONE) {
+      moveTo = p.x;
+      return;
+    }
     aim = p;
     fire = 'click';
   };
-  canvas.onpointerup = canvas.onpointercancel = () => (moveTo = null);
+  // A finger that slid was moving the cat; a short tap throws the hook.
+  canvas.onpointerup = () => {
+    if (touch && !touch.moved && touch.y < MOVE_ZONE) {
+      aim = { x: touch.x, y: touch.y };
+      fire = 'click';
+    }
+    touch = null;
+    moveTo = null;
+  };
+  canvas.onpointercancel = () => {
+    touch = null;
+    moveTo = null;
+  };
   addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLInputElement) return;
     if (e.code === 'Space' && running) {
@@ -215,30 +298,34 @@ function bind(): void {
   $('play-voice').onclick = () => start(true);
   $('play-tap').onclick = () => start(false);
   $('next').onclick = () => {
-    if (passed()) lesson = (lesson + 1) % LESSONS.length;
+    if (passed()) course = { ...course, lesson: (course.lesson + 1) % LESSONS.length };
     start(voiceOn);
   };
-  $('sound').onclick = () => pronounce(currentTask(world).word);
+  $('sound').onclick = () => pronounce(currentTask(world).answer.join(' '), speech());
   $('sound').setAttribute('aria-label', t.repeat);
   $('share').onclick = () => void share();
+  $('menu').onclick = () => {
+    $('result').hidden = true;
+    $('start').hidden = false;
+    drawPickers();
+  };
   $('oki').onclick = () => text('oki', t.okiMock);
 }
 
 async function boot(): Promise<void> {
-  document.documentElement.lang = lang;
+  document.documentElement.lang = ui;
   for (const el of document.querySelectorAll<HTMLElement>('[data-t]')) el.textContent = t[el.dataset.t as keyof typeof t];
   $<HTMLInputElement>('name').placeholder = t.name;
   $('name').setAttribute('aria-label', t.name);
-  text('lesson', `${t.lesson} ${lesson + 1}: ${LESSONS[lesson % LESSONS.length]!.join(', ')}`);
+  drawPickers();
   canvas.width = W;
   canvas.height = H;
   bind();
   if (rival) {
     text('challenge', `${rival.by} ${t.scored} ${rival.score} XP. ${t.dare}`);
     $('challenge').hidden = false;
-    text('goal', `${t.target} ${rival.score}`);
   }
-  const [art] = await Promise.all([loadArt(), document.fonts.load('700 84px Fredoka'), document.fonts.load('800 72px Nunito', 'слово')]);
+  const [art] = await Promise.all([loadArt(), document.fonts.load('700 84px Fredoka'), document.fonts.load('800 72px Nunito', 'словоәіқ')]);
   requestAnimationFrame((n) => frame(n, n, art));
 }
 boot().catch((err: unknown) => {
@@ -246,5 +333,5 @@ boot().catch((err: unknown) => {
   text('tagline', t.failed);
 });
 
-// Lets tools/shots.mjs play the lesson; left out of production builds.
-if (import.meta.env.DEV) Object.assign(window, { okiDebug: () => ({ world, want: expected(world), kind: currentTask(world).kind }) });
+// Lets tools/shots.mjs play the lesson; present only in `vite build --mode debug`, never in production builds.
+if (import.meta.env.MODE === 'debug') Object.assign(window, { okiDebug: () => ({ world, want: expected(world), kind: currentTask(world).kind }) });

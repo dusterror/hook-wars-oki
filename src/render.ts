@@ -1,16 +1,19 @@
+import type { Lang } from './content';
 import { meaning, t } from './i18n';
-import { GRANNY, WORDS } from './words';
-import { CAT_FEET, CAT_H, catHand, H, RIVAL_FEET, RIVAL_H, currentTask, expected, rivalHand, showsRival, W, type Ent, type GameEvent, type Hook, type World } from './world';
+import { LESSONS } from './content';
+import { GRANNY } from './words';
+import { CAT_FEET, CAT_H, catHand, H, RIVAL_FEET, RIVAL_H, currentTask, expected, isFirst, rivalHand, showsRival, W, type Ent, type GameEvent, type Hook, type World } from './world';
 
 export type Art = Readonly<Record<string, HTMLImageElement>>;
 type Bit = { x: number; y: number; vx: number; vy: number; life: number; color: string; size: number };
 type Floating = { x: number; y: number; life: number; text: string; color: string };
 /** Large word shown over the river after a catch. */
-type Banner = { word: string; life: number };
+type Banner = { word: string; sub: string; art: string | null; life: number };
 const BANNER_TIME = 1.5;
 export type Fx = { shake: number; bits: readonly Bit[]; labels: readonly Floating[]; banner: Banner | null };
 export const NO_FX: Fx = { shake: 0, bits: [], labels: [], banner: null };
 
+const MAX_BOARD_TEXT = 290;
 const INK = '#4a2410';
 const COLORS: Partial<Record<GameEvent['sound'], readonly string[]>> = {
   good: ['#ffd23f', '#fff6df'], win: ['#ffd23f', '#ff7a1a', '#58cc02', '#fff6df'], hit: ['#ffffff', '#ffd23f'], granny: ['#b79be0', '#ffffff'], ouch: ['#8d78b8', '#ffffff'], bad: ['#b9c2c9'],
@@ -18,7 +21,7 @@ const COLORS: Partial<Record<GameEvent['sound'], readonly string[]>> = {
 const SHAKE: Partial<Record<GameEvent['sound'], number>> = { hit: 16, good: 10, granny: 30, ouch: 30 };
 
 export async function loadArt(): Promise<Art> {
-  const names = ['bg', 'cat', 'rival', GRANNY, ...WORDS.map((w) => w.id)];
+  const names = ['bg', 'cat', 'rival', GRANNY, ...LESSONS.flat()];
   const images = await Promise.all(names.map(async (n) => {
     const img = new Image();
     img.src = `/art/${n}.webp`;
@@ -28,7 +31,7 @@ export async function loadArt(): Promise<Art> {
   return Object.fromEntries(images);
 }
 
-export function stepFx(fx: Fx, events: readonly GameEvent[], dt: number): Fx {
+export function stepFx(fx: Fx, events: readonly GameEvent[], dt: number, learning: Lang): Fx {
   const bits = events.flatMap((e) => {
     const colors = COLORS[e.sound];
     if (!colors) return [];
@@ -39,10 +42,10 @@ export function stepFx(fx: Fx, events: readonly GameEvent[], dt: number): Fx {
     });
   });
   const labels = events.filter((e) => e.label).map((e): Floating => ({ x: Math.max(400, Math.min(W - 400, e.x)), y: e.y - 60, life: 1.3, text: t[e.label!], color: e.label === 'rival' ? '#ffd23f' : '#ffffff' }));
-  const caught = events.find((e) => (e.sound === 'good' || e.sound === 'win') && e.word && !e.word.includes(' '))?.word;
+  const caught = events.find((e) => (e.sound === 'good' || e.sound === 'win') && e.word && !e.word.includes(' '));
   const old = fx.banner && fx.banner.life > dt ? { ...fx.banner, life: fx.banner.life - dt } : null;
   return {
-    banner: caught ? { word: caught, life: BANNER_TIME } : old,
+    banner: caught?.word ? { word: caught.word, sub: caught.art ? meaning(caught.art, learning) : '', art: caught.art ?? null, life: BANNER_TIME } : old,
     shake: Math.max(fx.shake * Math.exp(-9 * dt), ...events.map((e) => SHAKE[e.sound] ?? 0)),
     bits: [...fx.bits, ...bits].filter((b) => b.life > 0).map((b) => ({ ...b, x: b.x + b.vx * dt, y: b.y + b.vy * dt, vy: b.vy + 1100 * dt, life: b.life - dt })),
     labels: [...fx.labels, ...labels].filter((l) => l.life > 0).map((l) => ({ ...l, y: l.y - 90 * dt, life: l.life - dt })),
@@ -176,16 +179,17 @@ function nameTag(c: CanvasRenderingContext2D, w: World, e: Ent): void {
   const text = e.word === GRANNY ? t.grannyName : e.word;
   c.font = '700 38px Fredoka, Nunito, sans-serif';
   const width = c.measureText(text).width + 34;
+  const x = Math.max(width / 2 + 8, Math.min(W - width / 2 - 8, e.x));
   c.fillStyle = e.word === GRANNY ? '#d7263d' : '#fffaf0';
   c.strokeStyle = INK;
   c.lineWidth = 5;
   c.beginPath();
-  c.roundRect(e.x - width / 2, e.y - 6, width, 50, 18);
+  c.roundRect(x - width / 2, e.y - 6, width, 50, 18);
   c.fill();
   c.stroke();
   c.fillStyle = e.word === GRANNY ? '#ffffff' : INK;
   c.textAlign = 'center';
-  c.fillText(text, e.x, e.y + 32);
+  c.fillText(text, x, e.y + 32);
 }
 
 function sign(c: CanvasRenderingContext2D, e: Ent, x: number, feet: number, tilt: number): void {
@@ -193,7 +197,9 @@ function sign(c: CanvasRenderingContext2D, e: Ent, x: number, feet: number, tilt
   c.translate(x, feet);
   c.rotate(tilt);
   c.font = '700 54px Fredoka, Nunito, sans-serif';
-  const width = Math.max(150, c.measureText(e.word).width + 50);
+  const size = Math.min(54, (54 * MAX_BOARD_TEXT) / c.measureText(e.word).width);
+  c.font = `700 ${size}px Fredoka, Nunito, sans-serif`;
+  const width = Math.max(150, c.measureText(e.word).width + 46);
   c.strokeStyle = INK;
   c.lineWidth = 7;
   c.fillStyle = '#8f5a2b';
@@ -215,7 +221,7 @@ function sign(c: CanvasRenderingContext2D, e: Ent, x: number, feet: number, tilt
 }
 
 function pointer(c: CanvasRenderingContext2D, w: World): void {
-  const e = w.index === 0 && w.hook.phase === 'idle' ? w.ents.find((x) => x.word === expected(w)) : undefined;
+  const e = isFirst(w) && w.hook.phase === 'idle' ? w.ents.find((x) => x.word === expected(w)) : undefined;
   if (!e) return;
   const y = e.y - e.h - 30 - Math.abs(Math.sin(w.t * 5)) * 34;
   c.fillStyle = '#ff4d0d';
@@ -273,24 +279,24 @@ function banner(c: CanvasRenderingContext2D, art: Art, b: Banner): void {
   c.globalAlpha = Math.min(1, b.life * 4);
   c.translate(W / 2, 930);
   c.scale(pop, pop);
-  const img = art[b.word];
+  const img = b.art ? art[b.art] : undefined;
   if (img) c.drawImage(img, -(img.width / img.height) * 115, -330, (img.width / img.height) * 230, 230);
   const word = b.word.toUpperCase();
-  outlined(c, word, 0, 60, Math.min(190, 1500 / word.length), '#ffd23f');
-  if (meaning(b.word)) outlined(c, meaning(b.word), 0, 150, 72, '#ffffff');
+  outlined(c, word, 0, 60, Math.min(190, 1350 / word.length), '#ffd23f');
+  if (b.sub) outlined(c, b.sub, 0, 150, 72, '#ffffff');
   c.restore();
 }
 
 const bob = (t: number, seed: number) => 1 + Math.sin(t * 9 + seed) * 0.035;
 
-export function draw(c: CanvasRenderingContext2D, art: Art, w: World, fx: Fx, aim: { x: number; y: number }, calm: boolean, live: boolean): void {
+export function draw(c: CanvasRenderingContext2D, art: Art, w: World, fx: Fx, aim: { x: number; y: number } | null, calm: boolean, live: boolean): void {
   const s = calm ? 0 : fx.shake;
   c.save();
   c.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s);
   c.drawImage(art.bg!, -20, -35, W + 40, H + 70);
   ambience(c, calm ? 0 : performance.now() / 1000);
   const scared = w.hook.phase === 'out';
-  const walker = (e: Ent) => () => e.sign ? sign(c, e, e.x, e.y, Math.sin(w.t * 3 + e.id) * 0.03) : sprite(c, art[e.word]!, { x: e.x, feet: e.y - (scared && !calm ? Math.abs(Math.sin(w.t * 20 + e.id)) * 26 : 0), h: e.h, squash: bob(w.t, e.id), tilt: Math.sin(w.t * 8 + e.id) * 0.05, flip: e.word === GRANNY && e.dir === 1 });
+  const walker = (e: Ent) => () => e.sign ? sign(c, e, e.x, e.y, Math.sin(w.t * 3 + e.id) * 0.03) : sprite(c, art[e.art!]!, { x: e.x, feet: e.y - (scared && !calm ? Math.abs(Math.sin(w.t * 20 + e.id)) * 26 : 0), h: e.h, squash: bob(w.t, e.id), tilt: Math.sin(w.t * 8 + e.id) * 0.05, flip: e.word === GRANNY && e.dir === 1 });
   const rival = () => {
     raft(c, w.rival.x, RIVAL_FEET + Math.sin(w.t * 2) * 5);
     sprite(c, art.rival!, { x: w.rival.x, feet: RIVAL_FEET, h: RIVAL_H, squash: w.rival.windup > 0 ? 0.9 : bob(w.t, 9), tilt: w.rival.stun > 0 ? Math.sin(w.t * 25) * 0.12 : 0 });
@@ -299,7 +305,7 @@ export function draw(c: CanvasRenderingContext2D, art: Art, w: World, fx: Fx, ai
   if (live) pointer(c, w);
   if (w.rival.stun > 0) stars(c, w.rival.x, RIVAL_FEET - RIVAL_H, w.t);
   warning(c, w);
-  if (live) aimBeam(c, w, aim);
+  if (live && aim) aimBeam(c, w, aim);
   const lift = Math.sin((w.player.yank / 1.2) * Math.PI) * 300;
   sprite(c, art.cat!, { x: w.player.x, feet: CAT_FEET - lift, h: CAT_H, squash: w.hook.phase === 'out' ? 1.07 : bob(w.t, 0), tilt: w.player.stun > 0 ? Math.sin(w.t * 22) * 0.1 : 0 });
   if (w.player.stun > 0) stars(c, w.player.x, CAT_FEET - CAT_H - lift, w.t);
@@ -307,7 +313,7 @@ export function draw(c: CanvasRenderingContext2D, art: Art, w: World, fx: Fx, ai
   if (w.hook.phase !== 'idle') {
     const e = w.hook.caught;
     if (e?.sign) sign(c, e, w.hook.x - 20, w.hook.y + 90, Math.sin(w.t * 30) * 0.15);
-    else if (e) sprite(c, art[e.word]!, { x: w.hook.x - 20, feet: w.hook.y + e.h * 0.75, h: e.h * 1.15, tilt: Math.sin(w.t * 30) * 0.2 });
+    else if (e) sprite(c, art[e.art!]!, { x: w.hook.x - 20, feet: w.hook.y + e.h * 0.75, h: e.h * 1.15, tilt: Math.sin(w.t * 30) * 0.2 });
     rope(c, catHand(w.player.x), w.hook, w.hook.voice ? '#ffd23f' : '#ffe2b0');
   }
   for (const b of fx.bits) {
