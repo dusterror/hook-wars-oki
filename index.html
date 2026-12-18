@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Oki Hook: say it, hook it</title>
+<meta name="description" content="Shout an English word and your cat throws a hook across the river. A 60-second game by Oki.">
+<meta name="theme-color" content="#3f8f99"><link rel="icon" href="/art/cat.webp">
+</head>
+<body>
+<main id="stage">
+  <canvas id="game" aria-label="Game: aim across the river and say the word to throw the hook"></canvas>
+  <div id="hud" hidden>
+    <div class="bar"><div id="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="hearts" role="img"></span></div>
+    <div class="task"><button id="sound" type="button">🔊</button><img id="task-img" alt="" width="80" height="80"><div><small id="ask"></small><b id="prompt"></b><em id="meaning"></em></div></div>
+    <div class="count"><b id="score">0</b> XP<small id="goal"></small></div>
+    <div id="mic" class="mic"><i></i><span id="heard" aria-live="polite"></span></div>
+    <div id="feedback" class="feedback" role="status" hidden><b id="fb-title"></b><span id="fb-text"></span></div>
+  </div>
+  <section id="start" class="panel start">
+    <p id="challenge" class="challenge" hidden></p>
+    <h1>Say it.<br>Hook it.</h1>
+    <p id="lesson" class="lesson"></p>
+    <div class="card"><p id="tagline" data-t="tagline"></p>
+      <ul><li class="plus" data-t="rule1"></li><li class="heart" data-t="rule2"></li><li class="clock" data-t="rule3"></li></ul></div>
+    <button id="play-voice" class="go" data-t="voice"></button>
+    <button id="play-tap" class="plain" data-t="tap"></button>
+    <p class="fine" data-t="fine"></p>
+  </section>
+  <section id="result" class="panel result" hidden>
+    <h2 id="result-title"></h2>
+    <div class="stats"><p><b id="result-score"></b>XP</p><p><b id="result-accuracy"></b><span data-t="accuracy"></span></p><p><b id="result-time"></b><span data-t="time"></span></p></div>
+    <h3 data-t="learned"></h3><div id="words" class="chips"></div>
+    <button id="next" class="go"></button>
+    <input id="name" maxlength="16" autocomplete="nickname">
+    <button id="share" class="go blue" data-t="share"></button>
+    <input id="link" readonly hidden aria-label="Link">
+    <button id="oki" class="plain" data-t="oki"></button>
+  </section>
+</main>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
