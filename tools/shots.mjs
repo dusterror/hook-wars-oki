@@ -13,7 +13,7 @@ async function lesson(name, query, viewport, useVoice, touchOnly = false, choose
   page.on('console', (m) => m.type() === 'error' && errors.push(`${name}: ${m.text()}`));
   await page.clock.install();
   await page.addInitScript(() => {
-    window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { window.rec = this; window.said = 0; this.onstart(); } abort() {} };
+    window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { window.rec = this; window.said = 0; this.onstart(); } abort() { this.onend?.(); } };
   });
   await page.goto(url + query, { waitUntil: 'networkidle' });
   await page.clock.runFor(300);
@@ -22,27 +22,38 @@ async function lesson(name, query, viewport, useVoice, touchOnly = false, choose
   await page.click(useVoice ? '#play-voice' : '#play-tap');
   const box = await page.locator('#game').boundingBox();
   const seen = new Set();
+  let spokeAt = 0;
   const shot = async (id) => !seen.has(id) && (seen.add(id), page.screenshot({ path: `${out}/${name}-${id}.png` }));
   for (let turn = 0; turn < 200 && !(await page.isVisible('#result')); turn++) {
     await page.clock.runFor(250);
     const s = await page.evaluate(() => {
-      const { world, want, kind } = window.okiDebug();
+      const { world, want, kind, answer } = window.okiDebug();
       const slip = world.index === 2 && world.mistakes === 0;
-      const e = world.ents.find((x) => (slip ? x.word !== want && x.word !== 'granny' : x.word === want));
-      return { kind, want, feedback: world.feedback, idle: world.hook.phase === 'idle' && !world.player.stun, built: world.built.length, slip, at: e && { x: e.x, y: e.y - e.h / 2 } };
+      const e = world.ents.find((x) => (slip ? x.word !== want && x.word !== 'bomb' : x.word === want));
+      return { id: e?.id, kind, want, answer, feedback: world.feedback, idle: world.hook.phase === 'idle' && !world.player.stun, built: world.built.length, slip, at: e && { x: e.x, y: e.y - e.h / 2 } };
     });
     if (s.feedback) await shot(s.feedback.right ? 'right' : 'wrong');
     if (s.feedback || !s.idle || !s.at) continue;
     if (s.kind !== 'build' || s.built === 2) await shot(s.kind);
     const to = [box.x + (s.at.x / WORLD.w) * box.width, box.y + (s.at.y / WORLD.h) * box.height];
-    if (!useVoice || s.slip) await (touchOnly ? page.touchscreen.tap(...to) : page.mouse.click(...to));
-    else {
+    if (!useVoice || s.slip) await (touchOnly ? page.tap(`#pads [data-id="${s.id}"]`) : page.mouse.click(...to));
+    else if (s.built === 0 || turn - spokeAt > 30) {
+      spokeAt = turn;
+      // Phrases are said in one breath: the queue has to answer the rest.
       await page.evaluate((word) => {
         const n = window.said++;
         window.rec.onresult({ resultIndex: n, results: Array.from({ length: n + 1 }, () => [{ transcript: word }]) });
-      }, s.want);
+        window.rec.onend(); // Phones close the session after every phrase.
+      }, s.answer.slice(s.built).join(' '));
     }
     await page.clock.runFor(500);
+  }
+  if (!(await page.isVisible('#result'))) {
+    const left = await page.evaluate(() => {
+      const { world, want, kind } = window.okiDebug();
+      return JSON.stringify({ kind, want, index: world.index, of: world.tasks.length, built: world.built, t: world.t, age: world.taskAge, hook: world.hook.phase, stun: world.player.stun, feedback: world.feedback, hearts: world.hearts, mic: document.querySelector('#heard').textContent });
+    });
+    errors.push(`${name} did not finish: ${left}`);
   }
   await page.clock.runFor(300);
   await shot('result');
@@ -53,7 +64,7 @@ const PHONE = { width: 390, height: 700 };
 const runs = await Promise.allSettled([
   lesson('kk', '?lang=ru', PHONE, true, false, ['Қазақша', 'Начинающий']),
   lesson('es', '?lang=ru&beat=90&by=Aida&learn=es&level=1&lesson=1', PHONE, true),
-  lesson('de', '?lang=en&beat=90&by=Aida&learn=de&level=2&lesson=2', PHONE, false, true),
+  lesson('pads', '?lang=ru', PHONE, false, true, ['Қазақша', 'Начинающий']),
 ]);
 console.log('errors:', errors, runs.filter((r) => r.status === 'rejected').map((r) => r.reason.message.slice(0, 400)));
 await browser.close();

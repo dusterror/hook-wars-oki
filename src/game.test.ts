@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import { challengeUrl, readChallenge } from './challenge';
 import { LANGS, LESSONS, LEVELS, NAMES, PHRASES } from './content';
+import { discard, hear, SILENCE, take } from './hearing';
 import { isPhrase, lessonTasks, MAX_ITEMS, options, type Course } from './lesson';
 import { fold, isSaid, tokens } from './words';
-import { createWorld, catHand, currentTask, expected, HEARTS, isOver, RULES, step, type Input, type World } from './world';
+import { createWorld, catHand, currentTask, expected, HEARTS, isOver, RULES, step, targetAt, type Input, type World } from './world';
 
 const rng = () => 0.5;
-const idle: Input = { move: 0, aimX: 0, aimY: 0, fire: null, moveTo: null };
+const idle: Input = { move: 0, aimX: 0, aimY: 0, fire: null, moveTo: null, pick: null };
 const wait = (w: World, seconds: number): World => Array.from({ length: Math.round(seconds * 60) }).reduce<World>((cur) => step(cur, 1 / 60, idle, rng), w);
 /** Moves the chosen item above the hand, throws, and waits until the hook is home. */
 const hookItem = (w: World, word: string): World => {
@@ -36,7 +37,7 @@ describe('lesson', () => {
   });
   test('a wrong answer costs a heart and brings the task back at the end', () => {
     const w = at(2);
-    const wrong = w.ents.find((e) => e.word !== expected(w) && e.word !== 'granny')!.word;
+    const wrong = w.ents.find((e) => e.word !== expected(w) && e.word !== 'bomb')!.word;
     const after = hookItem(w, wrong);
     expect([after.hearts, after.feedback?.right, after.tasks.length]).toEqual([HEARTS - 1, false, 11]);
     expect(after.tasks.at(-1)).toEqual({ ...currentTask(w), retry: true });
@@ -62,6 +63,44 @@ describe('lesson', () => {
   test('the cat can dodge while its hook is flying', () => {
     const w = step(at(2), 1 / 60, { ...idle, fire: 'voice' }, rng);
     expect(step(w, 1 / 60, { ...idle, move: 1 }, rng).player.x).toBeGreaterThan(w.player.x);
+  });
+  test('a spoken answer flies past the rival', () => {
+    const w = at(5);
+    const target = w.ents.find((e) => e.word === expected(w))!;
+    let cur = step({ ...w, rival: { ...w.rival, x: (target.x + catHand(w.player.x).x) / 2, safe: 0, cool: 99 } }, 1 / 60, { ...idle, fire: 'voice' }, rng);
+    while (cur.hook.phase !== 'idle') cur = step(cur, 1 / 60, idle, rng);
+    expect(cur.feedback?.right).toBe(true);
+  });
+  test('an answer button hooks exactly its item, past the rival', () => {
+    const w = at(5);
+    const target = w.ents.find((e) => e.word === expected(w))!;
+    let cur = step({ ...w, rival: { ...w.rival, x: (target.x + catHand(w.player.x).x) / 2, safe: 0, cool: 99 } }, 1 / 60, { ...idle, fire: 'pick', pick: target.id }, rng);
+    while (cur.hook.phase !== 'idle') cur = step(cur, 1 / 60, idle, rng);
+    expect(cur.feedback?.right).toBe(true);
+  });
+  test('a tap on the edge of a board counts, and a tap on the river hits nothing', () => {
+    const w = at(3);
+    const board = w.ents.find((e) => e.sign)!;
+    expect(targetAt(w, board.x + 160, board.y - 65)?.id).toBe(board.id);
+    expect(targetAt(w, 600, 1000)).toBeUndefined();
+  });
+  test('hooking a bomb costs a heart and stuns the cat', () => {
+    const w = at(2);
+    const bomb = w.ents.find((e) => e.word === 'bomb')!;
+    let cur = step(w, 1 / 60, { ...idle, fire: 'pick', pick: bomb.id }, rng);
+    while (cur.hook.phase !== 'idle') cur = step(cur, 1 / 60, idle, rng);
+    expect([cur.hearts, cur.player.stun > 0, cur.feedback?.right]).toEqual([HEARTS - 1, true, false]);
+  });
+  test('a player who never dodges is not stunned in a loop', () => {
+    const start = at(5);
+    let w: World = { ...start, rival: { ...start.rival, cool: 0.1 } };
+    let stunned = 0;
+    for (let i = 0; i < 60 * 30; i++) {
+      w = step(w, 1 / 60, idle, rng);
+      if (w.player.stun > 0) stunned++;
+    }
+    expect(stunned).toBeGreaterThan(0);
+    expect(stunned / (60 * 30)).toBeLessThan(0.25);
   });
   test('the rival stays away in the first tasks', () => expect(wait(createWorld(course, rng), 10).player.stun).toBe(0));
   test('step does not change the previous world', () => {
@@ -119,6 +158,35 @@ describe('speech', () => {
     expect([isSaid(tokens('KASE'), 'Käse', 'de'), isSaid(tokens('Platano'), 'plátano', 'es'), isSaid(tokens('балык'), 'балық', 'kk')]).toEqual([true, true, true]);
   });
   test('rejects another word', () => expect(isSaid(['fish'], 'bread', 'en')).toBe(false));
+});
+
+describe('voice queue', () => {
+  const said = (text: string) => hear(SILENCE, 0, [tokens(text)], 0);
+  test('a phrase said in one breath answers every word in order', () => {
+    let h = said('my cat eats fish');
+    for (const word of ['my', 'cat', 'eats', 'fish']) {
+      const rest = take(h, word, 'en', 100);
+      expect(rest, word).not.toBeNull();
+      h = rest!;
+    }
+    expect(take(h, 'fish', 'en', 100)).toBeNull();
+  });
+  test('a revised guess is heard, and a spent word is not counted twice', () => {
+    const revised = hear(said('bre'), 0, [['bread']], 50);
+    const rest = take(revised, 'bread', 'en', 60)!;
+    expect(take(hear(rest, 0, [['bread']], 70), 'bread', 'en', 80)).toBeNull();
+  });
+  test('the second guess of the recogniser counts', () => expect(take(hear(SILENCE, 0, [['beard'], ['bread']], 0), 'bread', 'en', 1)).not.toBeNull());
+  test("the app's own voice is ignored, but words after it are heard", () => {
+    const h = discard(said('bread'));
+    expect(take(h, 'bread', 'en', 10)).toBeNull();
+    expect(take(hear(h, 0, [['bread', 'bread']], 20), 'bread', 'en', 30)).not.toBeNull();
+  });
+  test('a long phrase stays queued while its words are being hooked', () => {
+    const first = take(said('my cat eats fish'), 'my', 'en', 4000)!;
+    expect(take(first, 'cat', 'en', 8000)).not.toBeNull();
+  });
+  test('old words expire', () => expect(take(said('bread'), 'bread', 'en', 6000)).toBeNull());
 });
 
 describe('challenge link', () => {

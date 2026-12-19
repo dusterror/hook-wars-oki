@@ -2,8 +2,8 @@ import type { Lang } from './content';
 
 /** Drawn height of each picture. */
 export const HEIGHTS: Readonly<Record<string, number>> = { bread: 177, fish: 201, mushroom: 177, cheese: 165, apple: 177, carrot: 201, banana: 189, book: 177, key: 189 };
-export const GRANNY = 'granny';
-export const GRANNY_HEIGHT = 225;
+export const BOMB = 'bomb';
+export const BOMB_HEIGHT = 135;
 
 /** What recognisers commonly return instead of a word. */
 const MISHEARD: Readonly<Record<Lang, Readonly<Record<string, readonly string[]>>>> = {

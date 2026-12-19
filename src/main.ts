@@ -2,18 +2,20 @@ import '@fontsource/fredoka/500.css';
 import '@fontsource/fredoka/700.css';
 import '@fontsource/nunito/800.css';
 import './style.css';
-import { canPronounce, isSpeaking, play, pronounce, unlockAudio } from './audio';
+import { canPronounce, hush, isSpeaking, play, pronounce, unlockAudio } from './audio';
+import { BOMB } from './words';
 import { challengeUrl, readChallenge } from './challenge';
 import { draw, loadArt, NO_FX, stepFx, type Art, type Fx } from './render';
 import { LANGS, LESSONS, LEVELS } from './content';
 import { meaning, phraseMeaning, t, ui } from './i18n';
-import { isPhrase, lessonWords, nameOf, phraseOf, type Course } from './lesson';
-import { listen, type VoiceState } from './voice';
-import { createWorld, currentTask, expected, H, HEARTS, isOver, progress, step, W, type Input, type World } from './world';
+import { isPhrase, lessonWords, usesSigns, nameOf, phraseOf, type Course } from './lesson';
+import { listen, NO_VOICE, type Voice, type VoiceState } from './voice';
+import { createWorld, currentTask, expected, H, HEARTS, isOver, progress, step, targetAt, W, type Input, type World } from './world';
 
 const MAX_DT = 1 / 30;
 const MOVE_ZONE = 1180;
-const DRAG_START = 28;
+const DRAG_START = 40;
+const FEW_PADS = 4;
 const DRAG_GAIN = 1.5;
 const BLANK = '___';
 const LONG_PROMPT = 22;
@@ -31,9 +33,15 @@ let running = false;
 let aim = { x: W / 2, y: 520 };
 let moveTo: number | null = null;
 let usesMouse = false;
-let touch: { x: number; y: number; catX: number; moved: boolean } | null = null;
+let picked: number | null = null;
+let soundTimer = 0;
+let shownPads = '';
+let wantsVoice = false;
+const isTouch = matchMedia('(pointer: coarse)').matches;
+let touch: { id: number; x: number; y: number; catX: number; moved: boolean } | null = null;
 let fire: Input['fire'] = null;
-let stopVoice = () => {};
+let voice: Voice = NO_VOICE;
+let isWaiting = false;
 let voiceOn = false;
 let course: Course = rival ? { lang: rival.lang, level: rival.level, lesson: rival.lesson, canHear: true } : savedCourse();
 let world: World = createWorld(course, Math.random);
@@ -58,7 +66,9 @@ function showTask(): void {
   $('task-img').hidden = !hasPicture;
   if (hasPicture) $<HTMLImageElement>('task-img').src = `/art/${word}.webp`;
   $('sound').hidden = !isAudio || !course.canHear;
-  if (!$('sound').hidden) window.setTimeout(() => pronounce(answer.join(' '), speech()), SOUND_DELAY);
+  window.clearTimeout(soundTimer);
+  if ($('sound').hidden) hush();
+  else soundTimer = window.setTimeout(() => pronounce(answer.join(' '), speech()), SOUND_DELAY);
 }
 
 const sentence = (words: readonly string[]) => words.join(' ').replace(/^./u, (c) => c.toUpperCase());
@@ -88,6 +98,41 @@ function syncFeedback(): void {
   text('fb-text', f.right ? [f.answer, sense].filter(Boolean).join(' · ') : `${isBuild ? t.next : t.answer} ${[f.answer, sense].filter(Boolean).join(' · ')}`);
 }
 
+function pad(id: number, word: string, art: string | null): HTMLButtonElement {
+  const { kind } = currentTask(world);
+  const b = document.createElement('button');
+  b.dataset.id = String(id);
+  if (art && !usesSigns(kind)) {
+    const img = new Image(80, 80);
+    img.src = `/art/${art}.webp`;
+    img.alt = meaning(art, course.lang) || word;
+    b.append(img);
+  }
+  if (kind !== 'listen') b.append(word);
+  const choose = () => {
+    if (world.feedback || world.hook.phase !== 'idle') return;
+    picked = id;
+    fire = 'pick';
+  };
+  // pointerdown also works while another finger is moving the cat; click covers keyboards.
+  b.onpointerdown = choose;
+  b.onclick = (e) => e.detail === 0 && choose();
+  return b;
+}
+
+/** On touch screens without voice, the answers sit under the thumb and the hook aims itself. */
+function syncPads(): void {
+  const isShown = isTouch && !voiceOn;
+  const items = isShown ? world.ents.filter((e) => e.word !== BOMB).sort((a, b) => a.id - b.id) : [];
+  const key = `${world.index}:${items.map((e) => e.id).join()}`;
+  $('hud').classList.toggle('touch', isShown);
+  $('pads').classList.toggle('busy', world.hook.phase !== 'idle' || world.player.stun > 0);
+  if (key === shownPads) return;
+  shownPads = key;
+  $('pads').dataset.cols = items.some((e) => !e.sign) ? '4' : items.length > FEW_PADS ? '3' : '2';
+  $('pads').replaceChildren(...items.map((e) => pad(e.id, e.word, e.art)));
+}
+
 function syncHud(): void {
   if (world.index !== shownTask && world.index < world.tasks.length) showTask();
   const p = promptText();
@@ -101,6 +146,7 @@ function syncHud(): void {
   (($('bar').firstElementChild) as HTMLElement).style.transform = `scaleX(${done})`;
   $('bar').setAttribute('aria-valuenow', String(Math.round(done * 100)));
   syncFeedback();
+  syncPads();
 }
 
 function wordChips(): void {
@@ -117,7 +163,8 @@ function wordChips(): void {
 const passed = () => world.hearts > 0;
 function finish(): void {
   running = false;
-  stopVoice();
+  voice.stop();
+  window.clearTimeout(soundTimer);
   const duel = rival && isDuel() && (world.xp > rival.score ? `${t.beat} ${rival.score} XP` : `${rival.by} ${t.leads} ${rival.score} XP`);
   text('result-title', !passed() ? t.over : duel || t.done);
   text('result-score', String(world.xp));
@@ -132,6 +179,7 @@ function finish(): void {
 
 const VOICE_TEXT: Record<VoiceState, string> = {
   nolang: t.nolang,
+  offline: t.offline,
   listening: t.listening,
   blocked: t.blocked,
   unsupported: t.unsupported,
@@ -176,13 +224,14 @@ function drawPickers(): void {
 
 function start(useVoice: boolean): void {
   unlockAudio();
-  stopVoice();
-  voiceOn = useVoice;
+  voice.stop();
+  voiceOn = wantsVoice = useVoice;
+  isWaiting = false;
   shownTask = -1;
   course = { ...course, canHear: canPronounce(speech()) };
   world = createWorld(course, Math.random);
   fx = NO_FX;
-  fire = null;
+  fire = picked = null;
   moveTo = null;
   running = true;
   $('start').hidden = $('result').hidden = true;
@@ -190,32 +239,45 @@ function start(useVoice: boolean): void {
   text('goal', rival && isDuel() ? `${t.target} ${rival.score}` : '');
   $('mic').dataset.state = useVoice ? 'wait' : 'off';
   text('heard', useVoice ? t.allow : t.tapMode);
-  stopVoice = useVoice
+  voice = useVoice
     ? listen({
         lang: course.lang,
         speech: speech(),
-        expected: () => expected(world),
-        isMuted: () => isSpeaking() || world.feedback !== null,
-        onHeard: (said) => text('heard', `${t.heard} “${said.slice(-18)}”`),
+        onHeard: (said) => isWaiting || text('heard', `${t.heard} “${said.slice(-18)}”`),
         onState: (s) => {
           voiceOn = s === 'listening';
           $('mic').dataset.state = s;
           text('heard', VOICE_TEXT[s]);
         },
-        onWord: () => (fire = 'voice'),
       })
-    : () => {};
+    : NO_VOICE;
+}
+
+/** Throws when the expected word is in the queue, or ignores the microphone while the app itself is talking. */
+function pollVoice(): void {
+  if (!voiceOn) return;
+  const isBusy = isSpeaking();
+  if (isBusy !== isWaiting) {
+    isWaiting = isBusy;
+    $('mic').dataset.state = isBusy ? 'wait' : 'listening';
+    text('heard', isBusy ? t.wait : t.listening);
+  }
+  if (isBusy || world.feedback) return voice.discard();
+  const isReady = world.hook.phase === 'idle' && world.player.stun <= 0;
+  if (isReady && voice.take(expected(world))) fire = 'voice';
 }
 
 function frame(now: number, last: number, art: Art): void {
   const dt = Math.min(MAX_DT, (now - last) / 1000);
   if (running) {
+    pollVoice();
     const move = Number(keys.has('ArrowRight') || keys.has('KeyD')) - Number(keys.has('ArrowLeft') || keys.has('KeyA'));
-    world = step(world, dt, { move, aimX: aim.x, aimY: aim.y, fire, moveTo }, Math.random);
-    fire = null;
+    world = step(world, dt, { move, aimX: aim.x, aimY: aim.y, fire, moveTo, pick: picked }, Math.random);
+    fire = picked = null;
     for (const e of world.events) {
       play(e.sound);
-      if (e.word) pronounce(e.word, speech());
+      // Speaking mutes the microphone, so in voice mode a phrase is read out only when it is complete.
+      if (e.word && (e.sound === 'win' || !voiceOn)) pronounce(e.word, speech());
     }
     syncHud();
   }
@@ -245,13 +307,21 @@ async function share(): Promise<void> {
   }
 }
 
+/** A tap that hits nothing is ignored, so a finger near the river never wastes a throw. */
+function tapAt(p: { x: number; y: number }): void {
+  const target = targetAt(world, p.x, p.y);
+  if (!target || world.hook.phase !== 'idle') return;
+  picked = target.id;
+  fire = 'pick';
+}
+
 function bind(): void {
   canvas.onpointermove = (e) => {
     const p = toWorld(e);
     usesMouse = e.pointerType === 'mouse';
     if (usesMouse && p.y < MOVE_ZONE) aim = p;
     if (usesMouse && p.y >= MOVE_ZONE && e.buttons) moveTo = p.x;
-    if (!touch) return;
+    if (touch?.id !== e.pointerId) return;
     const dx = p.x - touch.x;
     const moved = touch.moved || Math.abs(dx) > DRAG_START;
     touch = { ...touch, moved };
@@ -262,7 +332,8 @@ function bind(): void {
     canvas.setPointerCapture(e.pointerId);
     usesMouse = e.pointerType === 'mouse';
     if (!usesMouse) {
-      touch = { ...p, catX: world.player.x, moved: false };
+      if (touch) return tapAt(p); // A second finger answers while the first one moves the cat.
+      touch = { id: e.pointerId, ...p, catX: world.player.x, moved: false };
       return;
     }
     if (p.y >= MOVE_ZONE) {
@@ -273,15 +344,14 @@ function bind(): void {
     fire = 'click';
   };
   // A finger that slid was moving the cat; a short tap throws the hook.
-  canvas.onpointerup = () => {
-    if (touch && !touch.moved && touch.y < MOVE_ZONE) {
-      aim = { x: touch.x, y: touch.y };
-      fire = 'click';
-    }
+  canvas.onpointerup = (e) => {
+    if (touch && touch.id !== e.pointerId) return;
+    if (touch && !touch.moved) tapAt(touch);
     touch = null;
     moveTo = null;
   };
-  canvas.onpointercancel = () => {
+  canvas.onpointercancel = (e) => {
+    if (touch && touch.id !== e.pointerId) return;
     touch = null;
     moveTo = null;
   };
@@ -299,7 +369,7 @@ function bind(): void {
   $('play-tap').onclick = () => start(false);
   $('next').onclick = () => {
     if (passed()) course = { ...course, lesson: (course.lesson + 1) % LESSONS.length };
-    start(voiceOn);
+    start(wantsVoice);
   };
   $('sound').onclick = () => pronounce(currentTask(world).answer.join(' '), speech());
   $('sound').setAttribute('aria-label', t.repeat);
@@ -317,6 +387,7 @@ async function boot(): Promise<void> {
   for (const el of document.querySelectorAll<HTMLElement>('[data-t]')) el.textContent = t[el.dataset.t as keyof typeof t];
   $<HTMLInputElement>('name').placeholder = t.name;
   $('name').setAttribute('aria-label', t.name);
+  if ('speechSynthesis' in window) speechSynthesis.getVoices(); // Starts loading the list that canPronounce needs.
   drawPickers();
   canvas.width = W;
   canvas.height = H;
@@ -334,4 +405,4 @@ boot().catch((err: unknown) => {
 });
 
 // Lets tools/shots.mjs play the lesson; present only in `vite build --mode debug`, never in production builds.
-if (import.meta.env.MODE === 'debug') Object.assign(window, { okiDebug: () => ({ world, want: expected(world), kind: currentTask(world).kind }) });
+if (import.meta.env.MODE === 'debug') Object.assign(window, { okiDebug: () => ({ world, want: expected(world), kind: currentTask(world).kind, answer: currentTask(world).answer }) });

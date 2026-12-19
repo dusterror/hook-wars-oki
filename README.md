@@ -24,7 +24,7 @@ Learn English, Spanish, Kazakh or German. Beginners meet each word first. Interm
 | Fill the gap | Hook the missing word in a sentence |
 | Build a phrase | Hook the words in order, sometimes by ear |
 
-Right answers give 10 to 20 XP depending on the level, plus a speed bonus. A wrong answer costs one of three hearts and the task comes back later. A rival cat throws hooks at you, so slide your finger to dodge. A spoken answer finds its own target.
+Right answers give 10 to 20 XP depending on the level, plus a speed bonus. A wrong answer costs one of three hearts and the task comes back later. The Professor, a raccoon teacher, throws hooks at you, so slide your finger to dodge. Bombs drift on the river: hooking one costs a heart. A spoken answer finds its own target, and on phones without voice you tap big answer buttons.
 
 ## What works and what is mocked
 

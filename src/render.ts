@@ -1,7 +1,7 @@
 import type { Lang } from './content';
 import { meaning, t } from './i18n';
 import { LESSONS } from './content';
-import { GRANNY } from './words';
+import { BOMB } from './words';
 import { CAT_FEET, CAT_H, catHand, H, RIVAL_FEET, RIVAL_H, currentTask, expected, isFirst, rivalHand, showsRival, W, type Ent, type GameEvent, type Hook, type World } from './world';
 
 export type Art = Readonly<Record<string, HTMLImageElement>>;
@@ -16,12 +16,12 @@ export const NO_FX: Fx = { shake: 0, bits: [], labels: [], banner: null };
 const MAX_BOARD_TEXT = 290;
 const INK = '#4a2410';
 const COLORS: Partial<Record<GameEvent['sound'], readonly string[]>> = {
-  good: ['#ffd23f', '#fff6df'], win: ['#ffd23f', '#ff7a1a', '#58cc02', '#fff6df'], hit: ['#ffffff', '#ffd23f'], granny: ['#b79be0', '#ffffff'], ouch: ['#8d78b8', '#ffffff'], bad: ['#b9c2c9'],
+  good: ['#ffd23f', '#fff6df'], win: ['#ffd23f', '#ff7a1a', '#58cc02', '#fff6df'], hit: ['#ffffff', '#ffd23f'], bomb: ['#ff7a1a', '#ffd23f', '#4a4458', '#ffffff'], ouch: ['#8d78b8', '#ffffff'], bad: ['#b9c2c9'],
 };
-const SHAKE: Partial<Record<GameEvent['sound'], number>> = { hit: 16, good: 10, granny: 30, ouch: 30 };
+const SHAKE: Partial<Record<GameEvent['sound'], number>> = { hit: 16, good: 10, bomb: 30, ouch: 30 };
 
 export async function loadArt(): Promise<Art> {
-  const names = ['bg', 'cat', 'rival', GRANNY, ...LESSONS.flat()];
+  const names = ['bg', 'cat', 'rival', BOMB, ...LESSONS.flat()];
   const images = await Promise.all(names.map(async (n) => {
     const img = new Image();
     img.src = `/art/${n}.webp`;
@@ -175,19 +175,19 @@ function outlined(c: CanvasRenderingContext2D, text: string, x: number, y: numbe
 }
 
 function nameTag(c: CanvasRenderingContext2D, w: World, e: Ent): void {
-  if (e.sign || (e.word !== GRANNY && currentTask(w).kind === 'listen')) return;
-  const text = e.word === GRANNY ? t.grannyName : e.word;
+  if (e.sign || e.word === BOMB || currentTask(w).kind === 'listen') return;
+  const text = e.word;
   c.font = '700 38px Fredoka, Nunito, sans-serif';
   const width = c.measureText(text).width + 34;
   const x = Math.max(width / 2 + 8, Math.min(W - width / 2 - 8, e.x));
-  c.fillStyle = e.word === GRANNY ? '#d7263d' : '#fffaf0';
+  c.fillStyle = '#fffaf0';
   c.strokeStyle = INK;
   c.lineWidth = 5;
   c.beginPath();
   c.roundRect(x - width / 2, e.y - 6, width, 50, 18);
   c.fill();
   c.stroke();
-  c.fillStyle = e.word === GRANNY ? '#ffffff' : INK;
+  c.fillStyle = INK;
   c.textAlign = 'center';
   c.fillText(text, x, e.y + 32);
 }
@@ -296,7 +296,7 @@ export function draw(c: CanvasRenderingContext2D, art: Art, w: World, fx: Fx, ai
   c.drawImage(art.bg!, -20, -35, W + 40, H + 70);
   ambience(c, calm ? 0 : performance.now() / 1000);
   const scared = w.hook.phase === 'out';
-  const walker = (e: Ent) => () => e.sign ? sign(c, e, e.x, e.y, Math.sin(w.t * 3 + e.id) * 0.03) : sprite(c, art[e.art!]!, { x: e.x, feet: e.y - (scared && !calm ? Math.abs(Math.sin(w.t * 20 + e.id)) * 26 : 0), h: e.h, squash: bob(w.t, e.id), tilt: Math.sin(w.t * 8 + e.id) * 0.05, flip: e.word === GRANNY && e.dir === 1 });
+  const walker = (e: Ent) => () => e.sign ? sign(c, e, e.x, e.y, Math.sin(w.t * 3 + e.id) * 0.03) : sprite(c, art[e.art!]!, { x: e.x, feet: e.y - (scared && !calm ? Math.abs(Math.sin(w.t * 20 + e.id)) * 26 : 0), h: e.h, squash: bob(w.t, e.id), tilt: Math.sin(w.t * 8 + e.id) * 0.05, flip: e.word === BOMB && e.dir === 1 });
   const rival = () => {
     raft(c, w.rival.x, RIVAL_FEET + Math.sin(w.t * 2) * 5);
     sprite(c, art.rival!, { x: w.rival.x, feet: RIVAL_FEET, h: RIVAL_H, squash: w.rival.windup > 0 ? 0.9 : bob(w.t, 9), tilt: w.rival.stun > 0 ? Math.sin(w.t * 25) * 0.12 : 0 });
@@ -309,12 +309,12 @@ export function draw(c: CanvasRenderingContext2D, art: Art, w: World, fx: Fx, ai
   const lift = Math.sin((w.player.yank / 1.2) * Math.PI) * 300;
   sprite(c, art.cat!, { x: w.player.x, feet: CAT_FEET - lift, h: CAT_H, squash: w.hook.phase === 'out' ? 1.07 : bob(w.t, 0), tilt: w.player.stun > 0 ? Math.sin(w.t * 22) * 0.1 : 0 });
   if (w.player.stun > 0) stars(c, w.player.x, CAT_FEET - CAT_H - lift, w.t);
-  if (w.rivalHook.phase !== 'idle') rope(c, rivalHand(w.rival.x), w.rivalHook, '#a58fd0');
+  if (w.rivalHook.phase !== 'idle') rope(c, rivalHand(w.rival.x), w.rivalHook, '#ffb03a');
   if (w.hook.phase !== 'idle') {
     const e = w.hook.caught;
     if (e?.sign) sign(c, e, w.hook.x - 20, w.hook.y + 90, Math.sin(w.t * 30) * 0.15);
     else if (e) sprite(c, art[e.art!]!, { x: w.hook.x - 20, feet: w.hook.y + e.h * 0.75, h: e.h * 1.15, tilt: Math.sin(w.t * 30) * 0.2 });
-    rope(c, catHand(w.player.x), w.hook, w.hook.voice ? '#ffd23f' : '#ffe2b0');
+    rope(c, catHand(w.player.x), w.hook, w.hook.sure ? '#ffd23f' : '#ffe2b0');
   }
   for (const b of fx.bits) {
     c.globalAlpha = Math.max(0, b.life / 0.6);
