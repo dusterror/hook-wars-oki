@@ -73,6 +73,8 @@ async function lesson(name, query, viewport, useVoice, touchOnly = false, choose
   }
   await page.clock.runFor(300);
   await shot('result');
+  const oki = await page.getAttribute('#oki', 'href');
+  if (!/^https:\/\/okilang\.app\/(en|ru)$/.test(oki ?? '')) errors.push(`${name}: wrong Oki link ${oki}`);
   if (useVoice) console.log(name, 'recogniser language:', await page.evaluate(() => window.rec.lang));
   console.log(name, '|', await page.textContent('#result-title'), '| XP', await page.textContent('#result-score'), await page.textContent('#result-accuracy'), await page.textContent('#result-time'));
 }
@@ -138,7 +140,7 @@ const PHONE = { width: 390, height: 700 };
 const runs = await Promise.allSettled(process.env.ONLY === 'echo' ? [echo()] : [
   echo(),
   refused(),
-  lesson('en', '?lang=ru', PHONE, true, false, ['English', 'Начинающий']),
+  lesson('en', '?lang=en', PHONE, true, false, ['English', 'Beginner']),
   lesson('es', '?lang=ru&beat=90&by=Aida&learn=es&level=1&lesson=1', PHONE, true),
   lesson('touch', '?lang=en', PHONE, false, true, ['English', 'Advanced']),
 ]);

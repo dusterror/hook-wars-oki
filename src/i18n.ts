@@ -13,7 +13,7 @@ const EN = {
   micIos: 'Tap the button beside the site address, open Website Settings and allow the Microphone. Also check that Dictation is on in Settings → General → Keyboard.', micAndroid: 'Tap the icon to the left of the site address, open Permissions and allow the Microphone.', micDesktop: 'Click the icon to the left of the site address and allow the Microphone.',
   micMissing: 'No microphone found. Connect one and check again.', micBrowser: 'This browser cannot recognise speech. Open the link in Chrome or Safari, not inside Telegram or Instagram.', heard: 'Heard:', nolang: 'No voice input for this language. Tap',
   over: 'Out of hearts', done: 'Lesson complete!', beat: 'You beat', leads: 'is still ahead:', accuracy: 'accuracy', time: 'time',
-  learned: 'Words from this lesson', name: 'Your name', share: 'Challenge a friend', copied: 'Link copied!', again: 'Try again', nextLesson: 'Next lesson', oki: 'Keep learning in Oki', okiMock: 'Demo: will open these words in Oki', target: 'To beat:', scored: 'scored', dare: 'Can you beat that?',
+  learned: 'Words from this lesson', name: 'Your name', share: 'Challenge a friend', copied: 'Link copied!', again: 'Try again', nextLesson: 'Next lesson', oki: 'Keep learning in Oki', target: 'To beat:', scored: 'scored', dare: 'Can you beat that?',
   message: 'My score in the hook lesson:', failed: 'The game could not load. Please refresh the page.', repeat: 'Play the sound again',
 };
 export type Strings = typeof EN;
@@ -30,7 +30,7 @@ const RU: Strings = {
   micIos: 'Нажми на кнопку рядом с адресом сайта, открой «Настройки веб-сайта» и разреши микрофон. Ещё проверь, что включена диктовка: Настройки → Основные → Клавиатура.', micAndroid: 'Нажми на значок слева от адреса сайта, открой «Разрешения» и разреши микрофон.', micDesktop: 'Нажми на значок слева от адреса сайта и разреши микрофон.',
   micMissing: 'Микрофон не найден. Подключи его и проверь снова.', micBrowser: 'Этот браузер не умеет распознавать речь. Открой ссылку в Chrome или Safari, а не внутри Telegram или Instagram.', heard: 'Слышу:', nolang: 'Голос для языка недоступен. Жми',
   over: 'Сердца кончились', done: 'Урок пройден!', beat: 'Рекорд побит:', leads: 'пока впереди:', accuracy: 'точность', time: 'время',
-  learned: 'Слова этого урока', name: 'Твоё имя', share: 'Бросить вызов другу', copied: 'Ссылка скопирована!', again: 'Ещё раз', nextLesson: 'Следующий урок', oki: 'Учить дальше в Oki', okiMock: 'Демо: откроет эти слова в Oki', target: 'Побей:', scored: '— рекорд', dare: 'Сможешь больше?',
+  learned: 'Слова этого урока', name: 'Твоё имя', share: 'Бросить вызов другу', copied: 'Ссылка скопирована!', again: 'Ещё раз', nextLesson: 'Следующий урок', oki: 'Учить дальше в Oki', target: 'Побей:', scored: '— рекорд', dare: 'Сможешь больше?',
   message: 'Мой результат в уроке с крюком:', failed: 'Игра не загрузилась. Обнови страницу.', repeat: 'Прослушать ещё раз',
 };
 const asked = new URLSearchParams(location.search).get('lang') ?? navigator.language;

@@ -19,6 +19,7 @@ const DRAG_GAIN = 1.5;
 const BLANK = '___';
 const LONG_PROMPT = 22;
 const STORE = 'oki-hook-course';
+const OKI_SITE = 'https://okilang.app';
 const SOUND_DELAY = 350;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('game');
@@ -392,7 +393,7 @@ function bind(): void {
     $('start').hidden = false;
     drawPickers();
   };
-  $('oki').onclick = () => text('oki', t.okiMock);
+  $<HTMLAnchorElement>('oki').href = `${OKI_SITE}/${ui}`;
 }
 
 async function boot(): Promise<void> {

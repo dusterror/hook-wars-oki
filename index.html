@@ -3,7 +3,12 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Oki Hook: say it, hook it</title>
-<meta name="description" content="Shout an English word and your cat throws a hook across the river. A 60-second game by Oki.">
+<meta name="description" content="Learn English or Spanish with your voice: say the word, and your cat hooks it across the river.">
+<meta property="og:type" content="website"><meta property="og:url" content="https://hook-wars-oki111111.vercel.app/">
+<meta property="og:title" content="Oki Hook: say it, hook it"><meta property="og:description" content="Learn English or Spanish with your voice: say the word, and your cat hooks it across the river.">
+<meta property="og:image" content="https://hook-wars-oki111111.vercel.app/og.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="An orange cat throws a hook at a loaf of bread while a raccoon teacher watches">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#3f8f99"><link rel="icon" href="/art/cat.webp">
 </head>
 <body>
@@ -41,7 +46,7 @@
     <input id="name" maxlength="16" autocomplete="nickname">
     <button id="share" class="go blue" data-t="share"></button>
     <input id="link" readonly hidden aria-label="Link">
-    <div class="row"><button id="menu" class="plain" data-t="menu"></button><button id="oki" class="plain" data-t="oki"></button></div>
+    <div class="row"><button id="menu" class="plain" data-t="menu"></button><a id="oki" class="plain" target="_blank" rel="noopener" data-t="oki"></a></div>
   </section>
 </main>
 <script type="module" src="/src/main.ts"></script>
