@@ -30,9 +30,16 @@ async function lesson(name, query, viewport, useVoice, touchOnly = false, choose
     const s = await page.evaluate(() => {
       const { world, want, kind, answer } = window.okiDebug();
       const slip = world.index === 2 && world.mistakes === 0;
-      const e = world.ents.find((x) => (slip ? x.word !== want && x.word !== 'bomb' : x.word === want));
-      return { id: e?.id, kind, want, answer, feedback: world.feedback, idle: world.hook.phase === 'idle' && !world.player.stun, built: world.built.length, slip, at: e && { x: e.x, y: e.y - e.h / 2 } };
+      const e = world.ents.find((x) => (slip ? x.word !== want : x.word === want));
+      const { rival, bomb, rivalHook, player } = world;
+      const threat = bomb ? bomb.x : rival.windup > 0 || rivalHook.phase === 'out' ? rival.aimX : null;
+      return { threat, next: rival.next, bomb: Boolean(bomb), catX: player.x, id: e?.id, kind, want, answer, feedback: world.feedback, idle: world.hook.phase === 'idle' && !world.player.stun, built: world.built.length, slip, at: e && { x: e.x, y: e.y - e.h / 2 } };
     });
+    // Dodges like a player: away from the marked spot, towards the wider side.
+    const isNear = s.threat !== null && Math.abs(s.catX - s.threat) < 300;
+    const away = isNear ? (s.threat > WORLD.w / 2 ? 'KeyA' : 'KeyD') : null;
+    for (const key of ['KeyA', 'KeyD']) await (key === away ? page.keyboard.down(key) : page.keyboard.up(key));
+    if (s.bomb) await shot('bomb');
     if (s.feedback) await shot(s.feedback.right ? 'right' : 'wrong');
     if (s.feedback || !s.idle || !s.at) continue;
     if (s.kind !== 'build' || s.built === 2) await shot(s.kind);
@@ -84,7 +91,7 @@ const runs = await Promise.allSettled([
   refused(),
   lesson('en', '?lang=ru', PHONE, true, false, ['English', 'Начинающий']),
   lesson('es', '?lang=ru&beat=90&by=Aida&learn=es&level=1&lesson=1', PHONE, true),
-  lesson('touch', '?lang=ru', PHONE, false, true, ['English', 'Начинающий']),
+  lesson('touch', '?lang=en', PHONE, false, true, ['English', 'Advanced']),
 ]);
 console.log('errors:', errors, runs.filter((r) => r.status === 'rejected').map((r) => r.reason.message.slice(0, 400)));
 await browser.close();

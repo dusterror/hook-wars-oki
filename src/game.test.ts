@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { challengeUrl, readChallenge } from './challenge';
-import { ALL_LANGS, LANGS, LESSONS, LEVELS, NAMES, PHRASES } from './content';
+import { hasArt, LANGS, LESSONS, LEVELS, WORDS, wordsOf } from './content';
 import { discard, hear, SILENCE, take } from './hearing';
-import { isPhrase, lessonTasks, MAX_ITEMS, options, type Course } from './lesson';
+import { lessonTasks, lessonWords, MAX_ITEMS, nextCourse, options, type Course } from './lesson';
 import { fold, isSaid, tokens } from './words';
 import { createWorld, catHand, currentTask, expected, HEARTS, isOver, RULES, step, targetAt, type Input, type World } from './world';
 
@@ -26,7 +26,7 @@ const answer = (w: World): World => {
   return wait(cur, 1.8);
 };
 const course: Course = { lang: 'en', level: 0, lesson: 0, canHear: true };
-const every = ALL_LANGS.flatMap((l) => LEVELS.flatMap((level) => LESSONS.map((_, lesson): Course => ({ lang: l.id, level, lesson, canHear: true }))));
+const every = LANGS.flatMap((l) => LEVELS.flatMap((level) => LESSONS[level].map((_, lesson): Course => ({ lang: l.id, level, lesson, canHear: true }))));
 const at = (index: number): World => Array.from({ length: index }).reduce<World>((w) => answer(w), createWorld(course, rng));
 
 describe('lesson', () => {
@@ -37,7 +37,7 @@ describe('lesson', () => {
   });
   test('a wrong answer costs a heart and brings the task back at the end', () => {
     const w = at(2);
-    const wrong = w.ents.find((e) => e.word !== expected(w) && e.word !== 'bomb')!.word;
+    const wrong = w.ents.find((e) => e.word !== expected(w))!.word;
     const after = hookItem(w, wrong);
     expect([after.hearts, after.feedback?.right, after.tasks.length]).toEqual([HEARTS - 1, false, 11]);
     expect(after.tasks.at(-1)).toEqual({ ...currentTask(w), retry: true });
@@ -84,23 +84,33 @@ describe('lesson', () => {
     expect(targetAt(w, board.x + 180, board.y - 65)?.id).toBe(board.id);
     expect(targetAt(w, 600, 1000)).toBeUndefined();
   });
-  test('hooking a bomb costs a heart and stuns the cat', () => {
-    const w = at(2);
-    const bomb = w.ents.find((e) => e.word === 'bomb')!;
-    let cur = step(w, 1 / 60, { ...idle, fire: 'pick', pick: bomb.id }, rng);
-    while (cur.hook.phase !== 'idle') cur = step(cur, 1 / 60, idle, rng);
-    expect([cur.hearts, cur.player.stun > 0, cur.feedback?.right]).toEqual([HEARTS - 1, true, false]);
+  const attack = (next: 'hook' | 'bomb', move: number): World => {
+    const w = at(5);
+    const ready: World = { ...w, rival: { ...w.rival, cool: 0.01, next } };
+    return Array.from({ length: 60 * 3 }).reduce<World>((cur) => step(cur, 1 / 60, { ...idle, move }, rng), ready);
+  };
+  test('the hook and the bomb of the Professor both cost a heart', () => {
+    for (const next of ['hook', 'bomb'] as const) expect(attack(next, 0), next).toMatchObject({ hearts: HEARTS - 1, mistakes: 0 });
   });
-  test('a player who never dodges is not stunned in a loop', () => {
+  test('moving away saves the heart', () => {
+    for (const next of ['hook', 'bomb'] as const) expect(attack(next, 1).hearts, next).toBe(HEARTS);
+  });
+  test('a right answer stops an attack', () => {
+    const w = at(5);
+    const bomb = { from: { x: 0, y: 0 }, x: w.player.x, t: 0 };
+    const after = wait({ ...hookItem(w, expected(w)), bomb }, 0.1);
+    expect([after.feedback?.right, after.bomb, after.hearts]).toEqual([true, null, HEARTS]);
+  });
+  test('three right answers in a row bring a heart back', () => {
+    const hurt: World = { ...createWorld(course, rng), hearts: 2 };
+    const two = answer(answer(hurt));
+    expect([two.hearts, answer(two).hearts]).toEqual([2, 3]);
+  });
+  test('a player who never dodges can lose the lesson, but not at once', () => {
     const start = at(5);
-    let w: World = { ...start, rival: { ...start.rival, cool: 0.1 } };
-    let stunned = 0;
-    for (let i = 0; i < 60 * 30; i++) {
-      w = step(w, 1 / 60, idle, rng);
-      if (w.player.stun > 0) stunned++;
-    }
-    expect(stunned).toBeGreaterThan(0);
-    expect(stunned / (60 * 30)).toBeLessThan(0.25);
+    const idleFor = (seconds: number) => wait({ ...start, rival: { ...start.rival, cool: 0.1 } }, seconds);
+    expect(idleFor(12).hearts).toBeGreaterThanOrEqual(HEARTS - 2);
+    expect(isOver(idleFor(90))).toBe(true);
   });
   test('the rival stays away in the first tasks', () => expect(wait(createWorld(course, rng), 10).player.stun).toBe(0));
   test('step does not change the previous world', () => {
@@ -113,16 +123,17 @@ describe('lesson', () => {
 
 describe('content', () => {
   test('every phrase has the dictionary form once, no repeats, and fits the far bank', () => {
-    for (const { id } of ALL_LANGS) for (const word of LESSONS.flat()) for (const phrase of PHRASES[word]!) {
+    for (const { id } of LANGS) for (const [word, { name, phrase }] of Object.entries(WORDS)) {
       const words = phrase[id].split(' ');
-      expect(words, `${id}: ${phrase[id]}`).toContain(NAMES[word]![id]);
+      expect(words, `${id}: ${word}`).toContain(name[id]);
+      expect(name[id]).not.toContain(' ');
       expect(new Set(words.map(fold)).size, phrase[id]).toBe(words.length);
       expect(words.length, phrase[id]).toBeLessThanOrEqual(MAX_ITEMS);
-      expect(phrase.ru).toBeTruthy();
+      expect(phrase.ru && name.ru).toBeTruthy();
     }
   });
-  test('all 36 courses can be finished without a mistake', () => {
-    expect(every).toHaveLength(36);
+  test('all 18 courses can be finished without a mistake', () => {
+    expect(every).toHaveLength(18);
     for (const c of every) {
       const end = Array.from({ length: 10 }).reduce<World>((w) => answer(w), createWorld(c, Math.random));
       expect([isOver(end), end.hearts, end.mistakes], JSON.stringify(c)).toEqual([true, HEARTS, 0]);
@@ -140,12 +151,31 @@ describe('content', () => {
     expect(kinds).not.toContain('listen');
     expect(kinds).not.toContain('dictate');
   });
-  test('only beginners are introduced to words, and higher levels have longer phrases', () => {
-    const [easy, middle, hard] = LEVELS.map((level) => lessonTasks({ ...course, level }));
-    const longest = (xs: typeof easy) => Math.max(...xs!.filter((x) => isPhrase(x.kind)).map((x) => x.answer.length));
-    expect([easy, middle, hard].map((xs) => xs!.some((x) => x.kind === 'learn'))).toEqual([true, false, false]);
-    expect(longest(easy)).toBeLessThan(longest(middle));
-    expect(longest(middle)).toBeLessThan(longest(hard));
+  test('every level teaches its own words, and each one can be explained', () => {
+    const all = LEVELS.flatMap(wordsOf);
+    expect(new Set(all).size).toBe(27);
+    expect([...all].sort()).toEqual(Object.keys(WORDS).sort());
+    for (const word of all) expect(hasArt(word) || WORDS[word]!.clue, word).toBeTruthy();
+  });
+  test('every lesson introduces all its words before asking for them', () => {
+    for (const c of every) {
+      const tasks = lessonTasks(c);
+      for (const word of lessonWords(c)) expect(tasks.find((x) => x.word === word)?.kind, word).toBe('learn');
+    }
+  });
+  test('phrases get longer with every level', () => {
+    for (const { id } of LANGS) {
+      const average = LEVELS.map((level) => wordsOf(level).reduce((sum, w) => sum + WORDS[w]!.phrase[id].split(' ').length, 0) / 9);
+      expect(average[0]).toBeLessThan(average[1]!);
+      expect(average[1]).toBeLessThan(average[2]!);
+    }
+    expect(lessonTasks({ ...course, level: 0 }).some((x) => x.kind === 'dictate')).toBe(false);
+    expect(lessonTasks({ ...course, level: 2 }).some((x) => x.kind === 'dictate')).toBe(true);
+  });
+  test('after the last lesson the learner moves up a level', () => {
+    expect(nextCourse({ ...course, lesson: 0 })).toMatchObject({ level: 0, lesson: 1 });
+    expect(nextCourse({ ...course, lesson: 2 })).toMatchObject({ level: 1, lesson: 0 });
+    expect(nextCourse({ ...course, level: 2, lesson: 2 })).toMatchObject({ level: 2, lesson: 0 });
   });
 });
 
@@ -154,9 +184,7 @@ describe('speech', () => {
     for (const c of every) for (const task of lessonTasks(c)) for (const w of task.answer) expect(isSaid(tokens(w), w, c.lang), w).toBe(true);
   });
   test('accepts a common mishearing', () => expect(isSaid(['bred'], 'bread', 'en')).toBe(true));
-  test('ignores accents, case and Kazakh letters replaced by Russian ones', () => {
-    expect([isSaid(tokens('KASE'), 'Käse', 'de'), isSaid(tokens('Platano'), 'plátano', 'es'), isSaid(tokens('балык'), 'балық', 'kk')]).toEqual([true, true, true]);
-  });
+  test('ignores accents and case', () => expect([isSaid(tokens('PLATANO'), 'plátano', 'es'), isSaid(tokens('Decision'), 'decisión', 'es')]).toEqual([true, true]));
   test('rejects another word', () => expect(isSaid(['fish'], 'bread', 'en')).toBe(false));
 });
 

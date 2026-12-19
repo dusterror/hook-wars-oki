@@ -1,20 +1,21 @@
-import { isPhrase, lessonTasks, MAX_ITEMS, options, usesSigns, type Course, type Option, type Task } from './lesson';
-import { BOMB, BOMB_HEIGHT, HEIGHTS } from './words';
+import { isPhrase, lessonTasks, options, usesSigns, type Course, type Option, type Task } from './lesson';
+import { HEIGHTS } from './words';
 
 export const W = 1152;
 export const H = 2048;
-export const HEARTS = 3;
+export const HEARTS = 5;
+/** Right answers in a row that bring a heart back. */
+const HEAL_EVERY = 3;
 /** Per level: experience, seconds per word for the speed bonus, and how hard the rival plays. */
 export const RULES = [
-  { first: 10, retry: 5, fast: 5, seconds: 7, rivalFrom: 4, rivalHook: 1150, rest: 1 },
-  { first: 15, retry: 7, fast: 5, seconds: 6, rivalFrom: 2, rivalHook: 1350, rest: 0.8 },
-  { first: 20, retry: 10, fast: 10, seconds: 5, rivalFrom: 1, rivalHook: 1550, rest: 0.6 },
+  { first: 10, retry: 5, fast: 5, seconds: 7, rivalFrom: 4, rivalHook: 1150, rest: 2.4 },
+  { first: 15, retry: 7, fast: 5, seconds: 6, rivalFrom: 2, rivalHook: 1300, rest: 1.9 },
+  { first: 20, retry: 10, fast: 10, seconds: 5, rivalFrom: 1, rivalHook: 1450, rest: 1.5 },
 ] as const;
 const FEEDBACK = { right: 1.7, wrong: 3 } as const;
-const BOMB_FROM = 2;
 const SIGN_HEIGHT = 130;
-/** Half sizes of the area where a tap counts as a hit: the whole cell around an answer, but only the bomb itself. */
-const TAP = { sign: { x: 290, y: 130 }, item: { x: 150, y: 190 }, bomb: { x: 70, y: 70 } } as const;
+/** Half sizes of the area where a tap counts as a hit: the whole cell around an answer. */
+const TAP = { sign: { x: 290, y: 130 }, item: { x: 150, y: 190 } } as const;
 export const CAT_FEET = 1700;
 export const CAT_H = 430;
 export const RIVAL_FEET = 880;
@@ -22,29 +23,32 @@ export const RIVAL_H = 290;
 const CAT_SPEED = 720;
 const HOOK = { click: 1500, sure: 2300, back: 1900 } as const;
 const REACH = { click: 34, sure: 62 } as const;
-const STUN = { player: 1.2, bomb: 1.7, rival: 2.2 } as const;
+const STUN = { player: 1.2, bomb: 0.8, rival: 2.2 } as const;
 const RIVAL_SAFE = 3;
 /** Seconds without rival hits after being hooked, so nobody is stunned in a loop. */
-const PLAYER_SAFE = 5;
+const PLAYER_SAFE = 2.5;
+/** Calm seconds at the start of a task, to read it. */
+const READ_TIME = 2;
+/** The Professor's bomb: it flies to where the cat stands, burns, and hurts anyone inside the circle. */
+export const BOMB = { fly: 0.9, burn: 0.9, blast: 230 } as const;
 const WINDUP = 0.75;
 const ROW = { single: 608, back: 492, front: 622 } as const;
-/** Bombs drift on the river, between the cat and the answers. */
-const BOMB_LANE = { y: 790, min: 110, max: W - 110 } as const;
-const BOMB_SPEED = [110, 85] as const;
 const PER_ROW = 3;
 const SWAY = 26;
 
 export type Ent = { id: number; word: string; art: string | null; x: number; y: number; h: number; dir: 1 | -1; speed: number; min: number; max: number; sign: boolean };
 export type Hook = { phase: 'idle' | 'out' | 'back'; x: number; y: number; dx: number; dy: number; sure: boolean; target: number | null; caught: Ent | null };
 export type Sound = 'throw' | 'good' | 'bad' | 'bomb' | 'hit' | 'ouch' | 'miss' | 'windup' | 'win';
+export type Bomb = { from: { x: number; y: number }; x: number; t: number };
 export type GameEvent = { sound: Sound; x: number; y: number; label?: Label; word?: string; art?: string | null };
-export type Label = 'dodge' | 'missed' | 'bomb' | 'ouch' | 'rival';
+export type Label = 'dodge' | 'missed' | 'bomb' | 'ouch' | 'rival' | 'heal';
 export type Feedback = { right: boolean; answer: string; picked: string; xp: number; left: number };
 export type World = {
   course: Course; t: number; tasks: readonly Task[]; index: number; built: readonly string[]; taskAge: number;
   xp: number; hearts: number; combo: number; mistakes: number; feedback: Feedback | null;
   player: { x: number; stun: number; yank: number; safe: number };
-  rival: { x: number; dir: 1 | -1; stun: number; safe: number; cool: number; windup: number; aimX: number };
+  rival: { x: number; dir: 1 | -1; stun: number; safe: number; cool: number; windup: number; aimX: number; next: 'hook' | 'bomb' };
+  bomb: Bomb | null;
   ents: readonly Ent[]; hook: Hook; rivalHook: Hook; weak: readonly string[]; events: readonly GameEvent[];
 };
 export type Input = { move: number; aimX: number; aimY: number; fire: 'click' | 'voice' | 'pick' | null; moveTo: number | null; pick: number | null };
@@ -71,23 +75,20 @@ function place(items: readonly Option[], sign: boolean, firstId: number, rng: Rn
     };
   });
 }
-const bombs = (level: number, firstId: number): readonly Ent[] =>
-  BOMB_SPEED.slice(0, level === 0 ? 1 : 2).map((speed, i): Ent => ({ id: firstId + i, word: BOMB, art: BOMB, x: i ? BOMB_LANE.max : BOMB_LANE.min, h: BOMB_HEIGHT, dir: i ? -1 : 1, speed, sign: false, ...BOMB_LANE }));
-
 /** Puts the current task's characters on the far bank. */
 function setTask(w: World, index: number, rng: Rng): World {
   const task = w.tasks[index];
   if (!task) return { ...w, index, feedback: null };
-  const items = place(options(task, w.course, rng), usesSigns(task.kind), index * 10, rng);
-  const ents = index >= BOMB_FROM ? [...bombs(w.course.level, index * 10 + MAX_ITEMS + 2), ...items] : items;
-  return { ...w, index, built: [], taskAge: 0, feedback: null, ents };
+  const ents = place(options(task, w.course, rng), usesSigns(task), index * 10, rng);
+  const rival = { ...w.rival, cool: Math.max(w.rival.cool, READ_TIME) };
+  return { ...w, index, built: [], taskAge: 0, feedback: null, ents, rival };
 }
 
 export function createWorld(course: Course, rng: Rng): World {
   const blank: World = {
     course, t: 0, tasks: lessonTasks(course), index: 0, built: [], taskAge: 0, xp: 0, hearts: HEARTS, combo: 0, mistakes: 0, feedback: null,
     player: { x: W / 2 + 60, stun: 0, yank: 0, safe: 0 },
-    rival: { x: W / 2, dir: 1, stun: 0, safe: 0, cool: 2, windup: 0, aimX: 0 },
+    rival: { x: W / 2, dir: 1, stun: 0, safe: 0, cool: 2, windup: 0, aimX: 0, next: 'hook' }, bomb: null,
     ents: [], hook: IDLE, rivalHook: IDLE, weak: [], events: [],
   };
   return setTask(blank, 0, rng);
@@ -108,22 +109,23 @@ function land(w: World, e: Ent): World {
   const full = task.answer;
   if (e.word !== expected(w)) {
     const building = isPhrase(task.kind);
-    const isBomb = e.word === BOMB;
     const wrong: World = {
       ...w, combo: 0, hearts: w.hearts - 1, mistakes: w.mistakes + 1, weak: addOnce(w.weak, task.word),
       ents: building ? [...w.ents, e] : w.ents,
       tasks: building || task.retry ? w.tasks : [...w.tasks, { ...task, retry: true }],
-      player: isBomb ? { ...w.player, stun: STUN.bomb } : w.player,
       feedback: { right: false, answer: building ? expected(w) : full.join(' '), picked: e.word, xp: 0, left: FEEDBACK.wrong },
     };
-    return emit(wrong, { sound: isBomb ? 'bomb' : 'bad', ...at, ...(isBomb ? { label: 'bomb' as const } : {}) });
+    return emit(wrong, { sound: 'bad', ...at });
   }
   const built = [...w.built, e.word];
   if (built.length < full.length) return emit({ ...w, built }, { sound: 'good', ...at, word: e.word, art: e.art });
   const rules = RULES[w.course.level];
   const xp = (task.retry ? rules.retry : rules.first) + (w.taskAge < rules.seconds * full.length ? rules.fast : 0);
-  const done: World = { ...w, built, xp: w.xp + xp, combo: w.combo + 1, feedback: { right: true, answer: full.join(' '), picked: e.word, xp, left: FEEDBACK.right } };
-  return emit(done, { sound: 'win', ...at, word: full.join(' '), art: e.art });
+  const combo = w.combo + 1;
+  const isHealed = combo % HEAL_EVERY === 0 && w.hearts < HEARTS;
+  const done: World = { ...w, built, xp: w.xp + xp, combo, hearts: w.hearts + Number(isHealed), feedback: { right: true, answer: full.join(' '), picked: e.word, xp, left: FEEDBACK.right } };
+  const won = emit(done, { sound: 'win', ...at, word: full.join(' '), art: e.art });
+  return isHealed ? emit(won, { sound: 'good', ...at, label: 'heal' }) : won;
 }
 
 function movePlayer(w: World, dt: number, input: Input): World {
@@ -143,7 +145,7 @@ const centre = (e: Ent) => ({ x: e.x, y: e.y - e.h / 2 });
 export function targetAt(w: World, x: number, y: number): Ent | undefined {
   const near = w.ents
     .map((e) => {
-      const area = e.word === BOMB ? TAP.bomb : e.sign ? TAP.sign : TAP.item;
+      const area = e.sign ? TAP.sign : TAP.item;
       return { e, d: Math.max(Math.abs(x - e.x) / area.x, Math.abs(y - centre(e).y) / area.y) };
     })
     .filter(({ d }) => d < 1)
@@ -209,23 +211,42 @@ function flyHook(w: World, dt: number): World {
 
 function stepRival(w: World, dt: number, rng: Rng): World {
   const r = { ...w.rival, stun: Math.max(0, w.rival.stun - dt), safe: Math.max(0, w.rival.safe - dt) };
-  if (r.stun > 0 || w.rivalHook.phase !== 'idle') return { ...w, rival: r };
+  if (r.stun > 0 || w.rivalHook.phase !== 'idle' || w.bomb) return { ...w, rival: r };
   if (r.windup > 0) {
     const windup = r.windup - dt;
     if (windup > 0) return { ...w, rival: { ...r, windup } };
     const from = rivalHand(r.x);
+    const rested = { ...r, windup: 0, cool: (1.8 + rng() * 1.6) * RULES[w.course.level].rest, next: r.next === 'hook' ? ('bomb' as const) : ('hook' as const) };
+    if (r.next === 'bomb') return emit({ ...w, rival: rested, bomb: { from, x: r.aimX, t: 0 } }, { sound: 'throw', ...from });
     const to = catHand(r.aimX);
     const dx = r.aimX - from.x;
     const dy = to.y - from.y;
     const len = Math.hypot(dx, dy);
     const rivalHook: Hook = { ...IDLE, phase: 'out', ...from, dx: dx / len, dy: dy / len };
-    return emit({ ...w, rivalHook, rival: { ...r, windup: 0, cool: (1.8 + rng() * 1.6) * RULES[w.course.level].rest } }, { sound: 'throw', ...from });
+    return emit({ ...w, rivalHook, rival: rested }, { sound: 'throw', ...from });
   }
   const cool = r.cool - dt;
   if (cool <= 0) return emit({ ...w, rival: { ...r, cool: 0, windup: WINDUP, aimX: w.player.x } }, { sound: 'windup', x: w.player.x, y: CAT_FEET - CAT_H, label: 'dodge' });
   const x = r.x + r.dir * 190 * dt;
   const turn = x < 200 || x > W - 200 || rng() < dt * 0.35;
   return { ...w, rival: { ...r, cool, x: clamp(x, 200, W - 200), dir: turn ? (r.dir === 1 ? -1 : 1) : r.dir } };
+}
+
+/** Takes a heart and stuns the cat for a moment; a short safe time follows. */
+const hurt = (w: World, stun: number): World => ({ ...w, hearts: w.hearts - 1, player: { ...w.player, stun, safe: stun + PLAYER_SAFE } });
+
+export const bombSpot = (b: Bomb) => {
+  const k = Math.min(1, b.t / BOMB.fly);
+  return { x: b.from.x + (b.x - b.from.x) * k, y: b.from.y + (CAT_FEET - b.from.y) * k - Math.sin(k * Math.PI) * 320 };
+};
+
+function stepBomb(w: World, dt: number): World {
+  if (!w.bomb) return w;
+  const bomb = { ...w.bomb, t: w.bomb.t + dt };
+  if (bomb.t < BOMB.fly + BOMB.burn) return { ...w, bomb };
+  const isHit = w.player.safe <= 0 && Math.abs(w.player.x - bomb.x) < BOMB.blast;
+  const gone = { ...w, bomb: null };
+  return emit(isHit ? hurt(gone, STUN.bomb) : gone, { sound: 'bomb', x: bomb.x, y: CAT_FEET - 60, ...(isHit ? { label: 'bomb' as const } : {}) });
 }
 
 function flyRivalHook(w: World, dt: number): World {
@@ -241,9 +262,9 @@ function flyRivalHook(w: World, dt: number): World {
   const next = { ...h, x: h.x + h.dx * RULES[w.course.level].rivalHook * dt, y: h.y + h.dy * RULES[w.course.level].rivalHook * dt };
   const hits = w.player.stun <= 0 && w.player.safe <= 0 && Math.abs(next.x - w.player.x) < 135 && next.y > CAT_FEET - CAT_H * 0.8 && next.y < CAT_FEET;
   if (hits) {
-    const player = { ...w.player, stun: STUN.player, yank: STUN.player, safe: STUN.player + PLAYER_SAFE };
-    const hurt = { ...w, player, rivalHook: { ...next, phase: 'back' as const } };
-    return emit(hurt, { sound: 'ouch', x: w.player.x, y: CAT_FEET - CAT_H, label: 'ouch' });
+    const hit = hurt(w, STUN.player);
+    const pulled = { ...hit, player: { ...hit.player, yank: STUN.player }, rivalHook: { ...next, phase: 'back' as const } };
+    return emit(pulled, { sound: 'ouch', x: w.player.x, y: CAT_FEET - CAT_H, label: 'ouch' });
   }
   return { ...w, rivalHook: next.y > CAT_FEET ? { ...next, phase: 'back' } : next };
 }
@@ -259,7 +280,7 @@ export const showsRival = (w: World): boolean => w.index >= RULES[w.course.level
 /** Counts the answer panel down, then opens the next task. */
 function stepFeedback(w: World, f: Feedback, dt: number, rng: Rng): World {
   const player = { ...w.player, stun: Math.max(0, w.player.stun - dt), yank: Math.max(0, w.player.yank - dt) };
-  const waiting = { ...w, player, rivalHook: IDLE, rival: { ...w.rival, windup: 0 } };
+  const waiting = { ...w, player, rivalHook: IDLE, bomb: null, rival: { ...w.rival, windup: 0 } };
   if (f.left > dt) return { ...waiting, feedback: { ...f, left: f.left - dt } };
   const closed = { ...waiting, feedback: null };
   const keepBuilding = !f.right && isPhrase(currentTask(w).kind);
@@ -273,5 +294,7 @@ export function step(prev: World, dt: number, input: Input, rng: Rng): World {
   if (base.feedback) return stepFeedback(base, base.feedback, dt, rng);
   const acted = flyHook(throwHook(movePlayer({ ...base, taskAge: base.taskAge + dt }, dt, input), input), dt);
   if (!showsRival(acted) || acted.feedback) return acted;
-  return flyRivalHook(stepRival(acted, dt, rng), dt);
+  // Nobody attacks while a new word is being introduced.
+  if (currentTask(acted).kind === 'learn') return acted;
+  return stepBomb(flyRivalHook(stepRival(acted, dt, rng), dt), dt);
 }

@@ -5,9 +5,9 @@ import './style.css';
 import { canPronounce, hush, isSpeaking, play, pronounce, unlockAudio } from './audio';
 import { challengeUrl, readChallenge } from './challenge';
 import { draw, loadArt, NO_FX, stepFx, type Art, type Fx } from './render';
-import { LANGS, LESSONS, LEVELS } from './content';
-import { meaning, phraseMeaning, t, ui } from './i18n';
-import { isPhrase, lessonWords, nameOf, phraseOf, type Course } from './lesson';
+import { hasArt, LANGS, LESSONS_PER_LEVEL, LEVELS } from './content';
+import { explain, meaning, phraseMeaning, t, ui } from './i18n';
+import { isLastInLevel, isPhrase, lessonOf, lessonWords, nextCourse, nameOf, phraseOf, type Course } from './lesson';
 import { platformOf, requestMic } from './mic';
 import { canListen, listen, NO_VOICE, type Voice, type VoiceState } from './voice';
 import { createWorld, currentTask, expected, H, HEARTS, isOver, progress, step, targetAt, W, type Input, type World } from './world';
@@ -34,6 +34,7 @@ let moveTo: number | null = null;
 let usesMouse = false;
 let picked: number | null = null;
 let soundTimer = 0;
+let shownHearts = HEARTS;
 let wantsVoice = false;
 let touch: { id: number; x: number; y: number; catX: number; moved: boolean } | null = null;
 let fire: Input['fire'] = null;
@@ -57,27 +58,31 @@ function showTask(): void {
   shownTask = world.index;
   const { kind, word, answer } = currentTask(world);
   const hasMeaning = meaning(word, course.lang) !== '';
-  const hasPicture = kind === 'learn' || (!hasMeaning && (kind === 'translate' || kind === 'fill'));
+  const hasPicture = hasArt(word) && (kind === 'learn' || (!hasMeaning && (kind === 'translate' || kind === 'fill')));
   const isAudio = kind === 'listen' || kind === 'dictate' || kind === 'learn';
-  text('ask', t[kind]);
+  text('ask', kind === 'translate' && !hasMeaning ? t.match : t[kind]);
   $('task-img').hidden = !hasPicture;
   if (hasPicture) $<HTMLImageElement>('task-img').src = `/art/${word}.webp`;
   $('sound').hidden = !isAudio || !course.canHear;
   window.clearTimeout(soundTimer);
+  soundTimer = 0;
   if ($('sound').hidden) hush();
-  else soundTimer = window.setTimeout(() => pronounce(answer.join(' '), speech()), SOUND_DELAY);
+  else soundTimer = window.setTimeout(() => {
+    soundTimer = 0;
+    pronounce(answer.join(' '), speech());
+  }, SOUND_DELAY);
 }
 
 const sentence = (words: readonly string[]) => words.join(' ').replace(/^./u, (c) => c.toUpperCase());
 function promptText(): { main: string; sub: string } {
   const { kind, word, answer } = currentTask(world);
-  const translation = phraseMeaning(word, course.lang, course.level);
+  const translation = phraseMeaning(word, course.lang);
   const name = nameOf(word, course.lang);
   switch (kind) {
-    case 'learn': return { main: name, sub: meaning(word, course.lang) };
+    case 'learn': return { main: name, sub: explain(word, course.lang) };
     case 'listen': return { main: '', sub: '' };
-    case 'translate': return { main: meaning(word, course.lang), sub: '' };
-    case 'fill': return { main: sentence(phraseOf(word, course).map((w) => (w === name ? (world.built[0] ?? BLANK) : w))), sub: translation };
+    case 'translate': return { main: explain(word, course.lang), sub: '' };
+    case 'fill': return { main: sentence(phraseOf(word, course.lang).map((w) => (w === name ? (world.built[0] ?? BLANK) : w))), sub: translation || explain(word, course.lang) };
     case 'dictate': return { main: sentence(answer.map((_, i) => world.built[i] ?? BLANK)), sub: '' };
     case 'build': return { main: sentence(answer.map((w, i) => world.built[i] ?? (translation ? BLANK : w))), sub: translation };
   }
@@ -90,7 +95,7 @@ function syncFeedback(): void {
   $('feedback').dataset.right = String(f.right);
   const { kind, word } = currentTask(world);
   const isBuild = isPhrase(kind);
-  const sense = !isBuild ? meaning(word, course.lang) : f.right ? phraseMeaning(word, course.lang, course.level) : '';
+  const sense = !isBuild ? meaning(word, course.lang) : f.right ? phraseMeaning(word, course.lang) : '';
   text('fb-title', f.right ? `${t.right} +${f.xp} XP` : t.wrong);
   text('fb-text', f.right ? [f.answer, sense].filter(Boolean).join(' · ') : `${isBuild ? t.next : t.answer} ${[f.answer, sense].filter(Boolean).join(' · ')}`);
 }
@@ -102,6 +107,10 @@ function syncHud(): void {
   $('prompt').classList.toggle('long', p.main.length > LONG_PROMPT);
   text('meaning', p.sub);
   text('score', String(world.xp));
+  if (world.hearts !== shownHearts) {
+    if (!calm && world.hearts < shownHearts) $('hearts').animate([{ transform: 'scale(1.5)' }, { transform: 'scale(1)' }], 350);
+    shownHearts = world.hearts;
+  }
   text('hearts', '♥'.repeat(world.hearts) + '♡'.repeat(HEARTS - world.hearts));
   $('hearts').setAttribute('aria-label', `${world.hearts}/${HEARTS}`);
   const done = world.feedback?.right ? (world.index + 1) / world.tasks.length : progress(world);
@@ -111,7 +120,7 @@ function syncHud(): void {
 }
 
 function wordChips(): void {
-  const items = lessonWords(course.lesson).map((w) => {
+  const items = lessonWords(course).map((w) => {
     const b = document.createElement('button');
     b.className = world.weak.includes(w) ? 'chip weak' : 'chip';
     b.textContent = [nameOf(w, course.lang), meaning(w, course.lang)].filter(Boolean).join(' · ');
@@ -126,13 +135,14 @@ function finish(): void {
   running = false;
   voice.stop();
   window.clearTimeout(soundTimer);
+  soundTimer = 0;
   const duel = rival && isDuel() && (world.xp > rival.score ? `${t.beat} ${rival.score} XP` : `${rival.by} ${t.leads} ${rival.score} XP`);
   text('result-title', !passed() ? t.over : duel || t.done);
   text('result-score', String(world.xp));
   const tried = world.index + world.mistakes;
   text('result-accuracy', `${tried ? Math.round((Math.max(0, tried - world.mistakes) / tried) * 100) : 0}%`);
   text('result-time', `${Math.floor(world.t / 60)}:${String(Math.floor(world.t % 60)).padStart(2, '0')}`);
-  text('next', passed() ? t.nextLesson : t.again);
+  text('next', !passed() ? t.again : isLastInLevel(course) && course.level < 2 ? t.nextLevel : t.nextLesson);
   wordChips();
   $('hud').hidden = true;
   $('result').hidden = false;
@@ -149,20 +159,25 @@ const VOICE_TEXT: Record<VoiceState, string> = {
 function savedCourse(): Course {
   const fallback: Course = { lang: 'en', level: 0, lesson: 0, canHear: true };
   try {
-    const [lang, level] = (localStorage.getItem(STORE) ?? '').split(':');
-    return { ...fallback, lang: LANGS.find((l) => l.id === lang)?.id ?? 'en', level: LEVELS.find((l) => String(l) === level) ?? 0 };
+    const [lang, level, lesson] = (localStorage.getItem(STORE) ?? '').split(':');
+    return { ...fallback, lang: LANGS.find((l) => l.id === lang)?.id ?? 'en', level: LEVELS.find((l) => String(l) === level) ?? 0, lesson: Number(lesson) < LESSONS_PER_LEVEL && /^\d$/.test(lesson ?? '') ? Number(lesson) : 0 };
   } catch {
     return fallback; // Storage can be blocked in private windows.
   }
 }
 
-function pick(next: Partial<Course>): void {
-  course = { ...course, ...next, lesson: 0 };
+/** Remembers the place, so the next visit continues from the same lesson. */
+function saveCourse(next: Course): void {
+  course = next;
   try {
-    localStorage.setItem(STORE, `${course.lang}:${course.level}`);
+    localStorage.setItem(STORE, `${course.lang}:${course.level}:${course.lesson}`);
   } catch {
     // The choice still applies to this visit.
   }
+}
+
+function pick(next: Partial<Course>): void {
+  saveCourse({ ...course, ...next, lesson: 0 });
   drawPickers();
 }
 
@@ -179,7 +194,8 @@ function picker(id: string, items: readonly { label: string; on: boolean; choose
 function drawPickers(): void {
   picker('langs', LANGS.map((l) => ({ label: l.name, on: l.id === course.lang, choose: () => pick({ lang: l.id }) })));
   picker('levels', LEVELS.map((l) => ({ label: t[`level${l}`], on: l === course.level, choose: () => pick({ level: l }) })));
-  text('lesson', `${t.lesson} ${course.lesson + 1}: ${lessonWords(course.lesson).map((w) => nameOf(w, course.lang)).join(', ')}`);
+  text('about', t[`about${course.level}`]);
+  text('lesson', `${t.lesson} ${course.lesson + 1}/${LESSONS_PER_LEVEL}: ${lessonOf(course).theme[ui]}`);
   text('goal', rival && isDuel() ? `${t.target} ${rival.score}` : '');
 }
 
@@ -242,7 +258,7 @@ function start(useVoice: boolean): void {
 /** Throws when the expected word is in the queue, or ignores the microphone while the app itself is talking. */
 function pollVoice(): void {
   if (!voiceOn) return;
-  const isBusy = isSpeaking();
+  const isBusy = soundTimer !== 0 || isSpeaking(); // Also closed just before the app starts to speak.
   if (isBusy !== isWaiting) {
     isWaiting = isBusy;
     $('mic').dataset.state = isBusy ? 'wait' : 'listening';
@@ -355,7 +371,7 @@ function bind(): void {
   $('mic-skip').onclick = () => start(false);
   $('play-tap').onclick = () => start(false);
   $('next').onclick = () => {
-    if (passed()) course = { ...course, lesson: (course.lesson + 1) % LESSONS.length };
+    if (passed()) saveCourse(nextCourse(course));
     if (wantsVoice) void startWithVoice();
     else start(false);
   };

@@ -1,83 +1,75 @@
 /** Languages that can be learned. Russian is used for translations only. */
-export type Lang = 'en' | 'es' | 'kk' | 'de';
+export type Lang = 'en' | 'es';
 export type Level = 0 | 1 | 2;
 type Text = Readonly<Record<Lang | 'ru', string>>;
+/** `clue` explains the word in English, for players whose interface is in the language they learn. */
+type Entry = { readonly name: Text; readonly phrase: Text; readonly clue: string };
+type Lesson = { readonly theme: Readonly<Record<'en' | 'ru', string>>; readonly words: readonly [string, string, string] };
 
-export const ALL_LANGS: readonly { readonly id: Lang; readonly name: string; readonly speech: string }[] = [
+export const LANGS: readonly { readonly id: Lang; readonly name: string; readonly speech: string }[] = [
   { id: 'en', name: 'English', speech: 'en-US' },
   { id: 'es', name: 'Español', speech: 'es-ES' },
-  { id: 'kk', name: 'Қазақша', speech: 'kk-KZ' },
-  { id: 'de', name: 'Deutsch', speech: 'de-DE' },
 ];
-/** Languages offered to players. Kazakh and German stay hidden until their speech is tested by hand. */
-const READY: readonly Lang[] = ['en', 'es'];
-export const LANGS = ALL_LANGS.filter((l) => READY.includes(l.id));
 export const LEVELS: readonly Level[] = [0, 1, 2];
-export const LESSONS: readonly (readonly [string, string, string])[] = [
-  ['bread', 'fish', 'cheese'],
-  ['apple', 'banana', 'carrot'],
-  ['book', 'key', 'mushroom'],
+export const LESSONS_PER_LEVEL = 3;
+
+/** Every level has its own words: things you can see, then everyday life, then abstract ideas. */
+export const LESSONS: readonly [readonly Lesson[], readonly Lesson[], readonly Lesson[]] = [
+  [
+    { theme: { en: 'Food', ru: 'Еда' }, words: ['bread', 'fish', 'cheese'] },
+    { theme: { en: 'Fruit and vegetables', ru: 'Фрукты и овощи' }, words: ['apple', 'banana', 'carrot'] },
+    { theme: { en: 'Things around you', ru: 'Вещи вокруг' }, words: ['book', 'key', 'mushroom'] },
+  ],
+  [
+    { theme: { en: 'On the road', ru: 'В дороге' }, words: ['ticket', 'train', 'bridge'] },
+    { theme: { en: 'How people feel', ru: 'Чувства' }, words: ['tired', 'happy', 'busy'] },
+    { theme: { en: 'Everyday actions', ru: 'Дела на каждый день' }, words: ['cook', 'help', 'buy'] },
+  ],
+  [
+    { theme: { en: 'Thinking and learning', ru: 'Мысли и учёба' }, words: ['although', 'improve', 'decision'] },
+    { theme: { en: 'Work and goals', ru: 'Работа и цели' }, words: ['achieve', 'experience', 'deadline'] },
+    { theme: { en: 'Values', ru: 'Ценности' }, words: ['avoid', 'truth', 'freedom'] },
+  ],
 ];
+export const wordsOf = (level: Level): readonly string[] => LESSONS[level].flatMap((l) => l.words);
+/** Only beginner words are things that can be drawn. */
+export const hasArt = (word: string): boolean => wordsOf(0).includes(word);
 
-const row = (en: string, es: string, kk: string, de: string, ru: string): Text => ({ en, es, kk, de, ru });
+const entry = (name: readonly [string, string, string], phrase: readonly [string, string, string], clue = ''): Entry => ({
+  name: { en: name[0], es: name[1], ru: name[2] },
+  phrase: { en: phrase[0], es: phrase[1], ru: phrase[2] },
+  clue,
+});
 
-export const NAMES: Readonly<Record<string, Text>> = {
-  bread: row('bread', 'pan', 'нан', 'Brot', 'хлеб'),
-  fish: row('fish', 'pez', 'балық', 'Fisch', 'рыба'),
-  cheese: row('cheese', 'queso', 'ірімшік', 'Käse', 'сыр'),
-  apple: row('apple', 'manzana', 'алма', 'Apfel', 'яблоко'),
-  banana: row('banana', 'plátano', 'банан', 'Banane', 'банан'),
-  carrot: row('carrot', 'zanahoria', 'сәбіз', 'Karotte', 'морковь'),
-  book: row('book', 'libro', 'кітап', 'Buch', 'книга'),
-  key: row('key', 'llave', 'кілт', 'Schlüssel', 'ключ'),
-  mushroom: row('mushroom', 'seta', 'саңырауқұлақ', 'Pilz', 'гриб'),
-};
+/** The word always appears in its dictionary form, and no word repeats inside a phrase. */
+export const WORDS: Readonly<Record<string, Entry>> = {
+  bread: entry(['bread', 'pan', 'хлеб'], ['we need fresh bread', 'necesitamos pan fresco', 'Нам нужен свежий хлеб']),
+  fish: entry(['fish', 'pez', 'рыба'], ['this fish is blue', 'este pez es azul', 'Эта рыба синяя']),
+  cheese: entry(['cheese', 'queso', 'сыр'], ['I like this cheese', 'me gusta este queso', 'Мне нравится этот сыр']),
+  apple: entry(['apple', 'manzana', 'яблоко'], ['he eats an apple', 'él come una manzana', 'Он ест яблоко']),
+  banana: entry(['banana', 'plátano', 'банан'], ['this banana is yellow', 'este plátano es amarillo', 'Этот банан жёлтый']),
+  carrot: entry(['carrot', 'zanahoria', 'морковь'], ['this carrot is sweet', 'esta zanahoria es dulce', 'Эта морковь сладкая']),
+  book: entry(['book', 'libro', 'книга'], ['this book is mine', 'este libro es mío', 'Эта книга моя']),
+  key: entry(['key', 'llave', 'ключ'], ['here is a key', 'aquí hay una llave', 'Здесь есть ключ']),
+  mushroom: entry(['mushroom', 'seta', 'гриб'], ['this mushroom is red', 'esta seta es roja', 'Этот гриб красный']),
 
-/** One phrase per level. The noun always appears in its dictionary form, and no word repeats. */
-export const PHRASES: Readonly<Record<string, readonly [Text, Text, Text]>> = {
-  bread: [
-    row('we need fresh bread', 'necesitamos pan fresco', 'бізге жаңа нан керек', 'wir brauchen frisches Brot', 'Нам нужен свежий хлеб'),
-    row('I buy bread every day', 'compro pan todos los días', 'мен күнде нан сатып аламын', 'ich kaufe jeden Tag Brot', 'Я покупаю хлеб каждый день'),
-    row('my grandmother bakes bread without salt', 'mi abuela hornea pan sin sal', 'әжем тұзсыз нан пісіреді', 'meine Oma backt Brot ohne Salz', 'Моя бабушка печёт хлеб без соли'),
-  ],
-  fish: [
-    row('this fish is blue', 'este pez es azul', 'бұл балық көк', 'dieser Fisch ist blau', 'Эта рыба синяя'),
-    row('a big fish lives here', 'aquí vive un pez grande', 'мұнда үлкен балық тұрады', 'hier lebt ein großer Fisch', 'Здесь живёт большая рыба'),
-    row('no fish can live without water', 'ningún pez vive sin agua', 'ешбір балық сусыз өмір сүре алмайды', 'kein Fisch kann ohne Wasser leben', 'Ни одна рыба не может жить без воды'),
-  ],
-  cheese: [
-    row('I like this cheese', 'me gusta este queso', 'маған бұл ірімшік ұнайды', 'ich mag diesen Käse', 'Мне нравится этот сыр'),
-    row('the mouse found some cheese', 'el ratón encontró queso', 'тышқан ірімшік тауып алды', 'die Maus hat Käse gefunden', 'Мышь нашла сыр'),
-    row('this cheese has become too hard', 'este queso se ha puesto duro', 'бұл ірімшік тым қатты болып кетті', 'dieser Käse ist zu hart geworden', 'Этот сыр стал слишком твёрдым'),
-  ],
-  apple: [
-    row('he eats an apple', 'él come una manzana', 'ол алма жейді', 'er isst einen Apfel', 'Он ест яблоко'),
-    row('this red apple is sweet', 'esta manzana roja es dulce', 'мына қызыл алма тәтті', 'dieser rote Apfel ist süß', 'Это красное яблоко сладкое'),
-    row('an apple fell on my head', 'una manzana cayó sobre mi cabeza', 'менің басыма алма түсіп кетті', 'ein Apfel fiel auf meinen Kopf', 'Яблоко упало мне на голову'),
-  ],
-  banana: [
-    row('this banana is yellow', 'este plátano es amarillo', 'бұл банан сары', 'diese Banane ist gelb', 'Этот банан жёлтый'),
-    row('the monkey ate one banana', 'el mono comió un plátano', 'маймыл бір банан жеді', 'der Affe aß eine Banane', 'Обезьяна съела один банан'),
-    row('take a banana for the road', 'toma un plátano para el camino', 'жолға бір банан ала кет', 'nimm eine Banane für den Weg', 'Возьми банан в дорогу'),
-  ],
-  carrot: [
-    row('this carrot is sweet', 'esta zanahoria es dulce', 'бұл сәбіз тәтті', 'diese Karotte ist süß', 'Эта морковь сладкая'),
-    row('the rabbit eats a carrot', 'el conejo come una zanahoria', 'қоян сәбіз жеп отыр', 'das Kaninchen frisst eine Karotte', 'Кролик ест морковь'),
-    row('add a carrot to the soup', 'añade una zanahoria a la sopa', 'сорпаға бір сәбіз қосып жібер', 'gib eine Karotte in die Suppe', 'Добавь морковь в суп'),
-  ],
-  book: [
-    row('this book is mine', 'este libro es mío', 'бұл кітап менікі', 'dieses Buch ist meins', 'Эта книга моя'),
-    row('I read a book today', 'hoy leo un libro', 'мен бүгін кітап оқимын', 'ich lese heute ein Buch', 'Сегодня я читаю книгу'),
-    row('this book changed my whole life', 'este libro cambió toda mi vida', 'бұл кітап менің өмірімді өзгертті', 'dieses Buch veränderte mein ganzes Leben', 'Эта книга изменила всю мою жизнь'),
-  ],
-  key: [
-    row('here is a key', 'aquí hay una llave', 'мұнда кілт бар', 'hier ist ein Schlüssel', 'Здесь есть ключ'),
-    row('this key opens the door', 'esta llave abre la puerta', 'бұл кілт есікті ашады', 'dieser Schlüssel öffnet die Tür', 'Этот ключ открывает дверь'),
-    row('someone left a key at home', 'alguien dejó una llave en casa', 'біреу үйде кілт қалдырып кетті', 'jemand ließ einen Schlüssel zu Hause', 'Кто-то оставил ключ дома'),
-  ],
-  mushroom: [
-    row('this mushroom is red', 'esta seta es roja', 'бұл саңырауқұлақ қызыл', 'dieser Pilz ist rot', 'Этот гриб красный'),
-    row('we found a big mushroom', 'encontramos una seta grande', 'біз үлкен саңырауқұлақ таптық', 'wir fanden einen großen Pilz', 'Мы нашли большой гриб'),
-    row('do not touch a strange mushroom', 'no toques una seta desconocida', 'бейтаныс саңырауқұлақ көрсең оған тиіспе', 'fass keinen fremden Pilz an', 'Не трогай незнакомый гриб'),
-  ],
+  ticket: entry(['ticket', 'billete', 'билет'], ['I already have my ticket', 'ya tengo mi billete', 'У меня уже есть билет'], 'you need it to travel'),
+  train: entry(['train', 'tren', 'поезд'], ['the train leaves at nine', 'el tren sale a las nueve', 'Поезд отправляется в девять'], 'it runs on rails'),
+  bridge: entry(['bridge', 'puente', 'мост'], ['we crossed the old bridge', 'cruzamos el puente viejo', 'Мы перешли старый мост'], 'a road over a river'),
+  tired: entry(['tired', 'cansado', 'уставший'], ['I am very tired today', 'hoy estoy muy cansado', 'Сегодня я очень устал'], 'needing some rest'),
+  happy: entry(['happy', 'feliz', 'счастливый'], ['my sister looks happy today', 'mi hermana parece feliz hoy', 'Моя сестра сегодня выглядит счастливой'], 'full of joy'),
+  busy: entry(['busy', 'ocupado', 'занятой'], ['my boss is always busy', 'mi jefe siempre está ocupado', 'Мой начальник всегда занят'], 'having a lot to do'),
+  cook: entry(['cook', 'cocinar', 'готовить еду'], ['my father likes to cook', 'a mi padre le gusta cocinar', 'Мой отец любит готовить'], 'to make a meal'),
+  help: entry(['help', 'ayudar', 'помогать'], ['can you help me please', 'me puedes ayudar por favor', 'Можешь мне помочь, пожалуйста'], 'to make it easier for someone'),
+  buy: entry(['buy', 'comprar', 'покупать'], ['we have to buy milk', 'tenemos que comprar leche', 'Нам нужно купить молоко'], 'to get it for money'),
+
+  although: entry(['although', 'aunque', 'хотя'], ['we went out although it rained', 'salimos a caminar aunque estaba lloviendo', 'Мы вышли погулять, хотя шёл дождь'], 'in spite of the fact that'),
+  improve: entry(['improve', 'mejorar', 'улучшать'], ['reading helps you improve your vocabulary', 'leer ayuda a mejorar tu vocabulario', 'Чтение помогает улучшить словарный запас'], 'to make something better'),
+  decision: entry(['decision', 'decisión', 'решение'], ['she still regrets making that decision', 'ella lamenta haber tomado esa decisión', 'Она жалеет, что приняла это решение'], 'a choice you have made'),
+  achieve: entry(['achieve', 'lograr', 'достигать'], ['nobody can achieve everything completely alone', 'nadie puede lograr todo completamente solo', 'Никто не может достичь всего в одиночку'], 'to reach a goal'),
+  experience: entry(['experience', 'experiencia', 'опыт'], ['this job requires some previous experience', 'este trabajo requiere algo de experiencia', 'Для этой работы нужен некоторый опыт'], 'what you learn by doing'),
+  deadline: entry(['deadline', 'plazo', 'срок сдачи'], ['our team almost missed the deadline', 'nuestro equipo casi supera el plazo', 'Наша команда чуть не сорвала срок сдачи'], 'the latest time to finish'),
+  avoid: entry(['avoid', 'evitar', 'избегать'], ['try to avoid the same mistakes', 'intenta siempre evitar los mismos errores', 'Старайся избегать тех же ошибок'], 'to stay away from'),
+  truth: entry(['truth', 'verdad', 'правда'], ['he finally told everyone the truth', 'por fin les dijo la verdad', 'Он наконец сказал всем правду'], 'what really happened'),
+  freedom: entry(['freedom', 'libertad', 'свобода'], ['freedom always comes with great responsibility', 'la libertad siempre exige gran responsabilidad', 'Свобода всегда требует большой ответственности'], 'the right to choose'),
 };

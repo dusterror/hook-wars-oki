@@ -1,8 +1,7 @@
 import type { Lang } from './content';
 import { meaning, t } from './i18n';
-import { LESSONS } from './content';
-import { BOMB } from './words';
-import { CAT_FEET, CAT_H, catHand, H, RIVAL_FEET, RIVAL_H, currentTask, expected, isFirst, rivalHand, showsRival, W, type Ent, type GameEvent, type Hook, type World } from './world';
+import { wordsOf } from './content';
+import { BOMB, bombSpot, CAT_FEET, CAT_H, catHand, H, RIVAL_FEET, RIVAL_H, currentTask, expected, isFirst, rivalHand, showsRival, W, type Ent, type GameEvent, type Hook, type World } from './world';
 
 export type Art = Readonly<Record<string, HTMLImageElement>>;
 type Bit = { x: number; y: number; vx: number; vy: number; life: number; color: string; size: number };
@@ -21,7 +20,7 @@ const COLORS: Partial<Record<GameEvent['sound'], readonly string[]>> = {
 const SHAKE: Partial<Record<GameEvent['sound'], number>> = { hit: 16, good: 10, bomb: 30, ouch: 30 };
 
 export async function loadArt(): Promise<Art> {
-  const names = ['bg', 'cat', 'rival', BOMB, ...LESSONS.flat()];
+  const names = ['bg', 'cat', 'rival', 'bomb', ...wordsOf(0)];
   const images = await Promise.all(names.map(async (n) => {
     const img = new Image();
     img.src = `/art/${n}.webp`;
@@ -41,7 +40,7 @@ export function stepFx(fx: Fx, events: readonly GameEvent[], dt: number, learnin
       return { x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 180, life: 0.6, color: colors[i % colors.length]!, size: 9 + Math.random() * 15 };
     });
   });
-  const labels = events.filter((e) => e.label).map((e): Floating => ({ x: Math.max(400, Math.min(W - 400, e.x)), y: e.y - 60, life: 1.3, text: t[e.label!], color: e.label === 'rival' ? '#ffd23f' : '#ffffff' }));
+  const labels = events.filter((e) => e.label).map((e): Floating => ({ x: Math.max(400, Math.min(W - 400, e.x)), y: e.y - 60, life: 1.3, text: t[e.label!], color: e.label === 'rival' ? '#ffd23f' : e.label === 'heal' ? '#9cf05a' : '#ffffff' }));
   const caught = events.find((e) => (e.sound === 'good' || e.sound === 'win') && e.word && !e.word.includes(' '));
   const old = fx.banner && fx.banner.life > dt ? { ...fx.banner, life: fx.banner.life - dt } : null;
   return {
@@ -149,8 +148,23 @@ function stars(c: CanvasRenderingContext2D, x: number, y: number, t: number): vo
   }
 }
 
+/** The circle the cat has to leave before the bomb goes off. */
+function danger(c: CanvasRenderingContext2D, x: number, t: number): void {
+  c.save();
+  c.fillStyle = `rgba(220,38,60,${0.26 + 0.14 * Math.sin(t * 18)})`;
+  c.strokeStyle = '#d7263d';
+  c.lineWidth = 8;
+  c.setLineDash([34, 20]);
+  c.beginPath();
+  c.ellipse(x, CAT_FEET, BOMB.blast, BOMB.blast * 0.32, 0, 0, Math.PI * 2);
+  c.fill();
+  c.stroke();
+  c.restore();
+}
+
 function warning(c: CanvasRenderingContext2D, w: World): void {
   if (w.rival.windup <= 0) return;
+  if (w.rival.next === 'bomb') return danger(c, w.rival.aimX, w.t);
   const from = rivalHand(w.rival.x);
   c.save();
   c.strokeStyle = `rgba(220,38,60,${0.3 + 0.25 * Math.sin(w.t * 30)})`;
@@ -175,7 +189,7 @@ function outlined(c: CanvasRenderingContext2D, text: string, x: number, y: numbe
 }
 
 function nameTag(c: CanvasRenderingContext2D, w: World, e: Ent): void {
-  if (e.sign || e.word === BOMB || currentTask(w).kind === 'listen') return;
+  if (e.sign || currentTask(w).kind === 'listen') return;
   const text = e.word;
   c.font = '700 38px Fredoka, Nunito, sans-serif';
   const width = c.measureText(text).width + 34;
@@ -223,13 +237,15 @@ function sign(c: CanvasRenderingContext2D, e: Ent, x: number, feet: number, tilt
 function pointer(c: CanvasRenderingContext2D, w: World): void {
   const e = isFirst(w) && w.hook.phase === 'idle' ? w.ents.find((x) => x.word === expected(w)) : undefined;
   if (!e) return;
-  const y = e.y - e.h - 30 - Math.abs(Math.sin(w.t * 5)) * 34;
+  const up = e.sign ? -1 : 1;
+  const bounce = 30 + Math.abs(Math.sin(w.t * 5)) * 34;
+  const y = e.sign ? e.y + bounce : e.y - e.h - bounce;
   c.fillStyle = '#ff4d0d';
   c.strokeStyle = '#ffffff';
   c.lineWidth = 10;
   c.lineJoin = 'round';
   c.beginPath();
-  for (const [dx, dy] of [[0, 0], [-50, -54], [-20, -54], [-20, -110], [20, -110], [20, -54], [50, -54]] as const) c.lineTo(e.x + dx, y + dy);
+  for (const [dx, dy] of [[0, 0], [-50, -54], [-20, -54], [-20, -110], [20, -110], [20, -54], [50, -54]] as const) c.lineTo(e.x + dx, y + dy * up);
   c.closePath();
   c.stroke();
   c.fill();
@@ -296,7 +312,7 @@ export function draw(c: CanvasRenderingContext2D, art: Art, w: World, fx: Fx, ai
   c.drawImage(art.bg!, -20, -35, W + 40, H + 70);
   ambience(c, calm ? 0 : performance.now() / 1000);
   const scared = w.hook.phase === 'out';
-  const walker = (e: Ent) => () => e.sign ? sign(c, e, e.x, e.y, Math.sin(w.t * 3 + e.id) * 0.03) : sprite(c, art[e.art!]!, { x: e.x, feet: e.y - (scared && !calm ? Math.abs(Math.sin(w.t * 20 + e.id)) * 26 : 0), h: e.h, squash: bob(w.t, e.id), tilt: Math.sin(w.t * 8 + e.id) * 0.05, flip: e.word === BOMB && e.dir === 1 });
+  const walker = (e: Ent) => () => e.sign ? sign(c, e, e.x, e.y, Math.sin(w.t * 3 + e.id) * 0.03) : sprite(c, art[e.art!]!, { x: e.x, feet: e.y - (scared && !calm ? Math.abs(Math.sin(w.t * 20 + e.id)) * 26 : 0), h: e.h, squash: bob(w.t, e.id), tilt: Math.sin(w.t * 8 + e.id) * 0.05 });
   const rival = () => {
     raft(c, w.rival.x, RIVAL_FEET + Math.sin(w.t * 2) * 5);
     sprite(c, art.rival!, { x: w.rival.x, feet: RIVAL_FEET, h: RIVAL_H, squash: w.rival.windup > 0 ? 0.9 : bob(w.t, 9), tilt: w.rival.stun > 0 ? Math.sin(w.t * 25) * 0.12 : 0 });
@@ -305,9 +321,15 @@ export function draw(c: CanvasRenderingContext2D, art: Art, w: World, fx: Fx, ai
   if (live) pointer(c, w);
   if (w.rival.stun > 0) stars(c, w.rival.x, RIVAL_FEET - RIVAL_H, w.t);
   warning(c, w);
+  if (w.bomb) danger(c, w.bomb.x, w.t);
   if (live && aim) aimBeam(c, w, aim);
   const lift = Math.sin((w.player.yank / 1.2) * Math.PI) * 300;
   sprite(c, art.cat!, { x: w.player.x, feet: CAT_FEET - lift, h: CAT_H, squash: w.hook.phase === 'out' ? 1.07 : bob(w.t, 0), tilt: w.player.stun > 0 ? Math.sin(w.t * 22) * 0.1 : 0 });
+  if (w.bomb) {
+    const at = bombSpot(w.bomb);
+    const burning = Math.max(0, w.bomb.t - BOMB.fly) / BOMB.burn;
+    sprite(c, art.bomb!, { x: at.x, feet: at.y + 20, h: 150 * (1 + burning * 0.25), tilt: burning ? Math.sin(w.t * 45) * 0.12 : w.bomb.t * 7 });
+  }
   if (w.player.stun > 0) stars(c, w.player.x, CAT_FEET - CAT_H - lift, w.t);
   if (w.rivalHook.phase !== 'idle') rope(c, rivalHand(w.rival.x), w.rivalHook, '#ffb03a');
   if (w.hook.phase !== 'idle') {

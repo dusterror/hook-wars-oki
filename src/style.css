@@ -10,7 +10,7 @@ canvas{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
 .bar{left:4cqw;right:4cqw;top:3cqw;display:flex;gap:3cqw;align-items:center}
 #bar{flex:1;height:5.4cqw;padding:.7cqw;background:var(--paper);border:.7cqw solid var(--ink);border-radius:4cqw;overflow:hidden}
 #bar i{display:block;height:100%;border-radius:4cqw;background:#58cc02;transform-origin:left;transform:scaleX(0);transition:transform .4s ease-out}
-#hearts{font:700 7cqw/1 Arial,sans-serif;color:#ff2e4c;-webkit-text-stroke:1.4cqw var(--ink);paint-order:stroke fill}
+#hearts{font:700 6cqw/1 Arial,sans-serif;color:#ff2e4c;-webkit-text-stroke:1.4cqw var(--ink);paint-order:stroke fill}
 .task{left:4cqw;right:4cqw;top:10.5cqw;min-height:18cqw;display:flex;gap:3cqw;align-items:center;background:var(--paper);border:.8cqw solid var(--ink);border-radius:5cqw;padding:1.6cqw 3.5cqw}
 .task img{width:13cqw;height:13cqw;object-fit:contain}
 .task small{display:block;font-size:3.7cqw;font-weight:700;line-height:1.2;color:#8a5a3a}
@@ -62,3 +62,4 @@ input{width:100%;margin-top:4cqw;padding:3cqw;font:500 max(16px,4.6cqw) Fredoka,
 .mic-text{margin-top:4cqw;font-size:4.8cqw;line-height:1.35}
 #mic-help h2{font-size:8.5cqw}
 .go:disabled{opacity:.7;cursor:wait}
+.about{margin-top:2.4cqw;font-size:4cqw}.about+.lesson{margin-top:.6cqw}
