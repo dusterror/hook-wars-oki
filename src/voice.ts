@@ -16,9 +16,12 @@ export type Voice = {
   /** True once when the expected word has been said; the words after it stay queued. */
   take: (expected: string) => boolean;
   discard: () => void;
+  /** Switches recognition off while the app speaks, so that it never hears itself, not even late. */
+  pause: () => void;
+  resume: () => void;
   stop: () => void;
 };
-export const NO_VOICE: Voice = { take: () => false, discard: () => {}, stop: () => {} };
+export const NO_VOICE: Voice = { take: () => false, discard: () => {}, pause: () => {}, resume: () => {}, stop: () => {} };
 
 const RESTART_MS = 30;
 const RETRY_MS = 400;
@@ -48,6 +51,7 @@ export function listen(o: Options): Voice {
   let isActive = true;
   let isOpen = false;
   let isStarted = false;
+  let isPaused = false;
   let session = 0;
   let failures = 0;
   let lastSign = 0;
@@ -64,7 +68,7 @@ export function listen(o: Options): Voice {
     o.onState(next);
   };
   const begin = () => {
-    if (!isActive || isOpen || document.hidden) return;
+    if (!isActive || isOpen || isPaused || document.hidden) return;
     try {
       rec.start();
       isOpen = true;
@@ -88,6 +92,7 @@ export function listen(o: Options): Voice {
     if (failures === 0) report('listening');
   };
   rec.onresult = (e) => {
+    if (isPaused || !isStarted) return; // Left over from a session that was switched off.
     works();
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const alts = Array.from(e.results[i]!, (a) => a.transcript);
@@ -137,6 +142,17 @@ export function listen(o: Options): Voice {
       return rest !== null;
     },
     discard: () => (heard = discard(heard)),
+    pause: () => {
+      isPaused = true;
+      isStarted = false;
+      heard = SILENCE;
+      window.clearTimeout(timer);
+      rec.abort();
+    },
+    resume: () => {
+      isPaused = isOpen = false; // If the old session is still closing, start() fails and is tried again.
+      schedule(RESTART_MS);
+    },
     stop: () => {
       close();
       rec.onstart = rec.onresult = rec.onerror = rec.onend = null;

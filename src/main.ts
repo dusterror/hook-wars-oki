@@ -261,6 +261,8 @@ function pollVoice(): void {
   const isBusy = soundTimer !== 0 || isSpeaking(); // Also closed just before the app starts to speak.
   if (isBusy !== isWaiting) {
     isWaiting = isBusy;
+    if (isBusy) voice.pause();
+    else voice.resume();
     $('mic').dataset.state = isBusy ? 'wait' : 'listening';
     text('heard', isBusy ? t.wait : t.listening);
   }

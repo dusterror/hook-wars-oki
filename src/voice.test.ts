@@ -71,6 +71,22 @@ test('a silent stall restarts the microphone', () => {
   vi.advanceTimersByTime(30000);
   expect(FakeRecognition.starts).toBe(2);
 });
+test('the app never hears itself, even when the result comes late', () => {
+  const voice = open();
+  voice.pause();
+  FakeRecognition.last.say('cheese');
+  voice.resume();
+  FakeRecognition.last.say('cheese');
+  expect(voice.take('cheese')).toBe(false);
+  vi.advanceTimersByTime(1000);
+  FakeRecognition.last.say('cheese');
+  expect(voice.take('cheese')).toBe(true);
+});
+test('nothing restarts the microphone while the app speaks', () => {
+  open().pause();
+  vi.advanceTimersByTime(60000);
+  expect(FakeRecognition.starts).toBe(1);
+});
 test('after stop nothing restarts', () => {
   open().stop();
   vi.advanceTimersByTime(60000);

@@ -106,8 +106,37 @@ async function refused() {
   if (!quiet) errors.push('refused: the game speaks in the background');
   console.log('refused | help shown, then started | asked', await page.evaluate(() => window.asked));
 }
+/** The recogniser hears the app itself and reports it late. A silent player must not get an answer out of that. */
+async function echo() {
+  const page = await browser.newPage({ viewport: PHONE, permissions: ['microphone'] });
+  page.on('pageerror', (e) => errors.push(`echo: ${e.message}`));
+  await page.addInitScript(() => {
+    let session = 0;
+    let live = null;
+    window.SpeechRecognition = window.webkitSpeechRecognition = class {
+      start() { session++; live = this; setTimeout(() => this.onstart?.(), 20); }
+      abort() { session++; live = null; setTimeout(() => this.onend?.(), 20); }
+    };
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+    Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => [{ lang: 'en-US' }], cancel() {}, speak(u) {
+      setTimeout(() => {
+        u.onend?.();
+        const heardIn = session;
+        setTimeout(() => heardIn === session && live?.onresult({ resultIndex: 0, results: [[{ transcript: u.text }]] }), 900);
+      }, 700);
+    } } });
+  });
+  await page.goto(`${url}?lang=ru`, { waitUntil: 'networkidle' });
+  await page.click('#play-voice');
+  await page.waitForSelector('#hud:not([hidden])');
+  await page.waitForTimeout(4000);
+  const xp = await page.textContent('#score');
+  if (xp !== '0') errors.push(`echo: the game answered itself, ${xp} XP`);
+  console.log('echo | silent player has', xp, 'XP');
+}
 const PHONE = { width: 390, height: 700 };
-const runs = await Promise.allSettled([
+const runs = await Promise.allSettled(process.env.ONLY === 'echo' ? [echo()] : [
+  echo(),
   refused(),
   lesson('en', '?lang=ru', PHONE, true, false, ['English', 'Начинающий']),
   lesson('es', '?lang=ru&beat=90&by=Aida&learn=es&level=1&lesson=1', PHONE, true),
