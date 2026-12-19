@@ -26,7 +26,7 @@ export function unlockAudio(): void {
   void ctx.resume();
 }
 export function play(sound: Sound): void {
-  if (!ctx) return;
+  if (!ctx || document.hidden) return;
   for (const t of TONES[sound]) {
     const at = ctx.currentTime + (t.delay ?? 0);
     const osc = ctx.createOscillator();
@@ -59,7 +59,7 @@ export function canPronounce(speech: string): boolean {
 }
 
 export function pronounce(phrase: string, speech: string): void {
-  if (!canPronounce(speech)) return;
+  if (document.hidden || !canPronounce(speech)) return;
   const say = new SpeechSynthesisUtterance(phrase);
   say.lang = speech;
   say.voice = voiceFor(speech) ?? null;
@@ -84,3 +84,12 @@ export function hush(): void {
   quietAt = performance.now() + CANCEL_MS;
   speechSynthesis.cancel();
 }
+
+/** Complete silence while the game is in the background or closed; the system voice would otherwise go on alone. */
+export function silence(): void {
+  current = null;
+  quietAt = 0;
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  void ctx?.suspend();
+}
+export const wake = (): void => void ctx?.resume();

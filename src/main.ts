@@ -2,7 +2,7 @@ import '@fontsource/fredoka/500.css';
 import '@fontsource/fredoka/700.css';
 import '@fontsource/nunito/800.css';
 import './style.css';
-import { canPronounce, hush, isSpeaking, play, pronounce, unlockAudio } from './audio';
+import { canPronounce, hush, isSpeaking, play, pronounce, silence, wake, unlockAudio } from './audio';
 import { challengeUrl, readChallenge } from './challenge';
 import { draw, loadArt, NO_FX, stepFx, type Art, type Fx } from './render';
 import { hasArt, LANGS, LESSONS_PER_LEVEL, LEVELS } from './content';
@@ -367,6 +367,13 @@ function bind(): void {
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
+  addEventListener('pagehide', silence);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return silence();
+    wake();
+    // Says the task again, because its sound may have been cut off.
+    if (running && !world.feedback && !$('sound').hidden) pronounce(currentTask(world).answer.join(' '), speech());
+  });
   $('play-voice').onclick = $('mic-retry').onclick = () => void startWithVoice();
   $('mic-skip').onclick = () => start(false);
   $('play-tap').onclick = () => start(false);

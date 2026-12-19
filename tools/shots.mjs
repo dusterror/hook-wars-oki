@@ -3,12 +3,20 @@
 // node tools/shots.mjs <url> <outdir>
 import { chromium } from 'playwright-core';
 const [url, out] = process.argv.slice(2);
-const browser = await chromium.launch({ channel: 'chrome', args: ['--use-fake-device-for-media-stream'] });
+const browser = await chromium.launch({ channel: 'chrome', args: ['--use-fake-device-for-media-stream', '--mute-audio'] });
 const errors = [];
+/** The system voice ignores --mute-audio, so speech is replaced: otherwise the bots talk through the speakers. */
+const muteSpeech = () => {
+  const spoken = (window.spoken = []);
+  const fake = { getVoices: () => ['en-US', 'es-ES'].map((lang) => ({ lang })), cancel: () => (window.cancelled = (window.cancelled ?? 0) + 1), speak: (u) => { spoken.push(u.text); setTimeout(() => u.onend?.(), 900); } };
+  Object.defineProperty(window, 'speechSynthesis', { value: fake });
+  window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+};
 const WORLD = { w: 1152, h: 2048 };
 
 async function lesson(name, query, viewport, useVoice, touchOnly = false, choose = []) {
   const page = await browser.newPage({ viewport, hasTouch: touchOnly, isMobile: touchOnly, permissions: ['microphone'] });
+  await page.addInitScript(muteSpeech);
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && errors.push(`${name}: ${m.text()}`));
   await page.clock.install();
@@ -71,6 +79,7 @@ async function lesson(name, query, viewport, useVoice, touchOnly = false, choose
 /** A refused microphone must lead to help, and "check again" must start the lesson. */
 async function refused() {
   const page = await browser.newPage({ viewport: PHONE, permissions: ['microphone'] });
+  await page.addInitScript(muteSpeech);
   page.on('pageerror', (e) => errors.push(`refused: ${e.message}`));
   await page.addInitScript(() => {
     const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
@@ -84,6 +93,17 @@ async function refused() {
   await page.screenshot({ path: `${out}/refused.png` });
   await page.click('#mic-retry');
   await page.waitForSelector('#hud:not([hidden])');
+  // In the background the game must stop talking and stay silent.
+  const quiet = await page.evaluate(async () => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    const before = window.cancelled ?? 0;
+    document.dispatchEvent(new Event('visibilitychange'));
+    const count = window.spoken.length;
+    document.querySelector('#sound').click();
+    await new Promise((r) => setTimeout(r, 800));
+    return window.cancelled > before && window.spoken.length === count;
+  });
+  if (!quiet) errors.push('refused: the game speaks in the background');
   console.log('refused | help shown, then started | asked', await page.evaluate(() => window.asked));
 }
 const PHONE = { width: 390, height: 700 };
