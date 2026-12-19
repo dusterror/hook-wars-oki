@@ -4,6 +4,7 @@ import '@fontsource/nunito/800.css';
 import './style.css';
 import { canPronounce, hush, isSpeaking, play, pronounce, silence, wake, unlockAudio } from './audio';
 import { challengeUrl, readChallenge } from './challenge';
+import { dragTo, startDrag, type Drag } from './drag';
 import { draw, loadArt, NO_FX, stepFx, type Art, type Fx } from './render';
 import { hasArt, LANGS, LESSONS_PER_LEVEL, LEVELS } from './content';
 import { explain, meaning, phraseMeaning, t, ui } from './i18n';
@@ -14,8 +15,6 @@ import { createWorld, currentTask, expected, H, HEARTS, isOver, progress, step, 
 
 const MAX_DT = 1 / 30;
 const MOVE_ZONE = 1180;
-const DRAG_START = 40;
-const DRAG_GAIN = 1.5;
 const BLANK = '___';
 const LONG_PROMPT = 22;
 const STORE = 'oki-hook-course';
@@ -37,7 +36,7 @@ let picked: number | null = null;
 let soundTimer = 0;
 let shownHearts = HEARTS;
 let wantsVoice = false;
-let touch: { id: number; x: number; y: number; catX: number; moved: boolean } | null = null;
+let touch: { id: number; x: number; y: number; drag: Drag } | null = null;
 let fire: Input['fire'] = null;
 let voice: Voice = NO_VOICE;
 let isWaiting = false;
@@ -259,7 +258,9 @@ function start(useVoice: boolean): void {
 /** Throws when the expected word is in the queue, or ignores the microphone while the app itself is talking. */
 function pollVoice(): void {
   if (!voiceOn) return;
-  const isBusy = soundTimer !== 0 || isSpeaking(); // Also closed just before the app starts to speak.
+  // Phones beep at every switch, so the microphone stays closed from the throw that completes an answer until the next task has been read out.
+  const isLastThrow = world.hook.phase !== 'idle' && world.built.length >= currentTask(world).answer.length - 1;
+  const isBusy = soundTimer !== 0 || isSpeaking() || isLastThrow || world.feedback?.right === true;
   if (isBusy !== isWaiting) {
     isWaiting = isBusy;
     if (isBusy) voice.pause();
@@ -320,25 +321,32 @@ function tapAt(p: { x: number; y: number }): void {
   fire = 'pick';
 }
 
+/** The strips around the game also move the cat: on tall phones the thumb rests there. */
+const isField = (e: Event) => e.target === canvas || (running && e.target === document.body);
+
 function bind(): void {
-  canvas.onpointermove = (e) => {
+  // Stops the browser from scrolling or going back a page; pointer events still arrive.
+  document.addEventListener('touchstart', (e) => {
+    if (running && isField(e) && e.cancelable) e.preventDefault();
+  }, { passive: false });
+  const field = document.body;
+  field.onpointermove = (e) => {
     const p = toWorld(e);
     usesMouse = e.pointerType === 'mouse';
     if (usesMouse && p.y < MOVE_ZONE) aim = p;
     if (usesMouse && p.y >= MOVE_ZONE && e.buttons) moveTo = p.x;
     if (touch?.id !== e.pointerId) return;
-    const dx = p.x - touch.x;
-    const moved = touch.moved || Math.abs(dx) > DRAG_START;
-    touch = { ...touch, moved };
-    if (moved) moveTo = touch.catX + dx * DRAG_GAIN;
+    touch = { ...touch, drag: dragTo(touch.drag, p.x) };
+    if (touch.drag.moved) moveTo = touch.drag.to;
   };
-  canvas.onpointerdown = (e) => {
+  field.onpointerdown = (e) => {
+    if (!isField(e) || (e.pointerType === 'mouse' && e.target !== canvas)) return;
     const p = toWorld(e);
     canvas.setPointerCapture(e.pointerId);
     usesMouse = e.pointerType === 'mouse';
     if (!usesMouse) {
       if (touch) return tapAt(p); // A second finger answers while the first one moves the cat.
-      touch = { id: e.pointerId, ...p, catX: world.player.x, moved: false };
+      touch = { id: e.pointerId, ...p, drag: startDrag(p.x, world.player.x) };
       return;
     }
     if (p.y >= MOVE_ZONE) {
@@ -349,13 +357,13 @@ function bind(): void {
     fire = 'click';
   };
   // A finger that slid was moving the cat; a short tap throws the hook.
-  canvas.onpointerup = (e) => {
+  field.onpointerup = (e) => {
     if (touch && touch.id !== e.pointerId) return;
-    if (touch && !touch.moved) tapAt(touch);
+    if (touch && !touch.drag.moved) tapAt(touch);
     touch = null;
     moveTo = null;
   };
-  canvas.onpointercancel = (e) => {
+  field.onpointercancel = (e) => {
     if (touch && touch.id !== e.pointerId) return;
     touch = null;
     moveTo = null;

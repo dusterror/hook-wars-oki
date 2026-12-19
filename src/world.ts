@@ -21,6 +21,8 @@ export const CAT_H = 430;
 export const RIVAL_FEET = 880;
 export const RIVAL_H = 290;
 const CAT_SPEED = 720;
+export const CAT_MIN = 230;
+export const CAT_MAX = W - 170;
 const HOOK = { click: 1500, sure: 2300, back: 1900 } as const;
 const REACH = { click: 34, sure: 62 } as const;
 const STUN = { player: 1.2, bomb: 0.8, rival: 2.2 } as const;
@@ -136,7 +138,7 @@ function movePlayer(w: World, dt: number, input: Input): World {
   if (stun > 0) return { ...w, player: { ...p, stun, yank, safe } };
   const gap = input.moveTo === null ? 0 : input.moveTo - p.x;
   const step = input.moveTo === null ? input.move * CAT_SPEED * dt : clamp(gap, -CAT_SPEED * dt, CAT_SPEED * dt);
-  return { ...w, player: { x: clamp(p.x + step, 230, W - 170), stun, yank, safe } };
+  return { ...w, player: { x: clamp(p.x + step, CAT_MIN, CAT_MAX), stun, yank, safe } };
 }
 
 const centre = (e: Ent) => ({ x: e.x, y: e.y - e.h / 2 });
