@@ -30,10 +30,15 @@ const FATAL = ['not-allowed', 'service-not-allowed', 'audio-capture'];
 /** Phones start a new session after every phrase; numbering sessions keeps the words still in the queue. */
 const SESSION_SIZE = 10000;
 
+const findApi = () => {
+  const scope = window as unknown as Record<string, (new () => Recognition) | undefined>;
+  return scope.SpeechRecognition ?? scope.webkitSpeechRecognition;
+};
+export const canListen = (): boolean => findApi() !== undefined;
+
 /** Keeps listening and queues words; interim results are used so the hook flies without waiting for a pause. */
 export function listen(o: Options): Voice {
-  const scope = window as unknown as Record<string, (new () => Recognition) | undefined>;
-  const Api = scope.SpeechRecognition ?? scope.webkitSpeechRecognition;
+  const Api = findApi();
   if (!Api) {
     o.onState('unsupported');
     return NO_VOICE;

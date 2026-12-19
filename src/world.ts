@@ -13,8 +13,8 @@ export const RULES = [
 const FEEDBACK = { right: 1.7, wrong: 3 } as const;
 const BOMB_FROM = 2;
 const SIGN_HEIGHT = 130;
-/** Half sizes of the area where a tap counts as a hit; a bomb has to be hit exactly. */
-const TAP = { sign: { x: 190, y: 80 }, item: { x: 135, y: 170 }, bomb: { x: 70, y: 70 } } as const;
+/** Half sizes of the area where a tap counts as a hit: the whole cell around an answer, but only the bomb itself. */
+const TAP = { sign: { x: 290, y: 130 }, item: { x: 150, y: 190 }, bomb: { x: 70, y: 70 } } as const;
 export const CAT_FEET = 1700;
 export const CAT_H = 430;
 export const RIVAL_FEET = 880;
@@ -151,7 +151,7 @@ export function targetAt(w: World, x: number, y: number): Ent | undefined {
   return near[0]?.e;
 }
 
-/** A spoken answer finds its own target, an answer button names it, and a tap picks what is under it. */
+/** A spoken answer finds its own target and a finger names it; a mouse picks what is under it. */
 function chooseTarget(w: World, input: Input): Ent | undefined {
   if (input.fire === 'voice' || isFirst(w)) return w.ents.find((e) => e.word === expected(w));
   if (input.fire === 'pick') return w.ents.find((e) => e.id === input.pick);
@@ -192,7 +192,7 @@ function flyHook(w: World, dt: number): World {
   const aimed = steer(h, w.ents);
   const next = { ...aimed, x: h.x + aimed.dx * speed * dt, y: h.y + aimed.dy * speed * dt };
   const reach = h.sure ? REACH.sure : REACH.click;
-  // Spoken and button answers always land; only aimed hooks can be blocked by the rival.
+  // Spoken and touched answers always land; only aimed hooks can be blocked by the rival.
   const rivalHit = !h.sure && showsRival(w) && w.rival.safe <= 0 && Math.abs(next.x - w.rival.x) < 80 + reach / 2 && next.y < RIVAL_FEET && next.y > RIVAL_FEET - RIVAL_H;
   if (rivalHit) {
     const rival = { ...w.rival, stun: STUN.rival, safe: STUN.rival + RIVAL_SAFE, windup: 0 };

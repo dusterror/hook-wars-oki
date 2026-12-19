@@ -12,7 +12,7 @@ A language lesson you answer with a hook. Say the right word and your cat throws
 
 ## Languages and levels
 
-Learn English, Spanish, Kazakh or German. Beginners meet each word first. Intermediate skips the introductions and uses longer phrases with an extra word. Advanced adds phrases by ear and a faster rival.
+Learn English or Spanish. Beginners meet each word first. Intermediate skips the introductions and uses longer phrases with an extra word. Advanced adds phrases by ear and a faster rival.
 
 ## How a lesson works
 
@@ -24,13 +24,13 @@ Learn English, Spanish, Kazakh or German. Beginners meet each word first. Interm
 | Fill the gap | Hook the missing word in a sentence |
 | Build a phrase | Hook the words in order, sometimes by ear |
 
-Right answers give 10 to 20 XP depending on the level, plus a speed bonus. A wrong answer costs one of three hearts and the task comes back later. The Professor, a raccoon teacher, throws hooks at you, so slide your finger to dodge. Bombs drift on the river: hooking one costs a heart. A spoken answer finds its own target, and on phones without voice you tap big answer buttons.
+Right answers give 10 to 20 XP depending on the level, plus a speed bonus. A wrong answer costs one of three hearts and the task comes back later. The Professor, a raccoon teacher, throws hooks at you, so slide your finger to dodge. Bombs drift on the river: hooking one costs a heart. A spoken answer finds its own target, and on phones you can also tap an answer: the hook aims itself.
 
 ## What works and what is mocked
 
-- **Works:** voice control, tap control, four languages, three levels, three lessons with nine words, all task types, scoring, challenge links, English and Russian interface (`?lang=en`, `?lang=ru`).
+- **Works:** voice control, tap control, two languages, three levels, three lessons with nine words, all task types, scoring, challenge links, English and Russian interface (`?lang=en`, `?lang=ru`).
 - **Mocked:** the "Keep learning in Oki" button. There are no accounts and progress is not saved.
-- **Limits:** the game checks which word you said, not how good your accent is. Voice uses the browser's Web Speech API, which may send audio to the browser's provider. Where it is missing, you play by tapping. Kazakh speech depends on the device: without a Kazakh voice, listening tasks become translation tasks.
+- **Limits:** the game checks which word you said, not how good your accent is. Voice uses the browser's Web Speech API, which may send audio to the browser's provider. Where it is missing, you play by tapping. Kazakh and German lessons are drafted but hidden until their speech is tested.
 
 ## Run it
 

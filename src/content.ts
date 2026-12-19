@@ -3,12 +3,15 @@ export type Lang = 'en' | 'es' | 'kk' | 'de';
 export type Level = 0 | 1 | 2;
 type Text = Readonly<Record<Lang | 'ru', string>>;
 
-export const LANGS: readonly { readonly id: Lang; readonly name: string; readonly speech: string }[] = [
+export const ALL_LANGS: readonly { readonly id: Lang; readonly name: string; readonly speech: string }[] = [
   { id: 'en', name: 'English', speech: 'en-US' },
   { id: 'es', name: 'Español', speech: 'es-ES' },
   { id: 'kk', name: 'Қазақша', speech: 'kk-KZ' },
   { id: 'de', name: 'Deutsch', speech: 'de-DE' },
 ];
+/** Languages offered to players. Kazakh and German stay hidden until their speech is tested by hand. */
+const READY: readonly Lang[] = ['en', 'es'];
+export const LANGS = ALL_LANGS.filter((l) => READY.includes(l.id));
 export const LEVELS: readonly Level[] = [0, 1, 2];
 export const LESSONS: readonly (readonly [string, string, string])[] = [
   ['bread', 'fish', 'cheese'],

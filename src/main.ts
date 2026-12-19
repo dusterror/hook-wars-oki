@@ -3,19 +3,18 @@ import '@fontsource/fredoka/700.css';
 import '@fontsource/nunito/800.css';
 import './style.css';
 import { canPronounce, hush, isSpeaking, play, pronounce, unlockAudio } from './audio';
-import { BOMB } from './words';
 import { challengeUrl, readChallenge } from './challenge';
 import { draw, loadArt, NO_FX, stepFx, type Art, type Fx } from './render';
 import { LANGS, LESSONS, LEVELS } from './content';
 import { meaning, phraseMeaning, t, ui } from './i18n';
-import { isPhrase, lessonWords, usesSigns, nameOf, phraseOf, type Course } from './lesson';
-import { listen, NO_VOICE, type Voice, type VoiceState } from './voice';
+import { isPhrase, lessonWords, nameOf, phraseOf, type Course } from './lesson';
+import { platformOf, requestMic } from './mic';
+import { canListen, listen, NO_VOICE, type Voice, type VoiceState } from './voice';
 import { createWorld, currentTask, expected, H, HEARTS, isOver, progress, step, targetAt, W, type Input, type World } from './world';
 
 const MAX_DT = 1 / 30;
 const MOVE_ZONE = 1180;
 const DRAG_START = 40;
-const FEW_PADS = 4;
 const DRAG_GAIN = 1.5;
 const BLANK = '___';
 const LONG_PROMPT = 22;
@@ -35,9 +34,7 @@ let moveTo: number | null = null;
 let usesMouse = false;
 let picked: number | null = null;
 let soundTimer = 0;
-let shownPads = '';
 let wantsVoice = false;
-const isTouch = matchMedia('(pointer: coarse)').matches;
 let touch: { id: number; x: number; y: number; catX: number; moved: boolean } | null = null;
 let fire: Input['fire'] = null;
 let voice: Voice = NO_VOICE;
@@ -98,41 +95,6 @@ function syncFeedback(): void {
   text('fb-text', f.right ? [f.answer, sense].filter(Boolean).join(' · ') : `${isBuild ? t.next : t.answer} ${[f.answer, sense].filter(Boolean).join(' · ')}`);
 }
 
-function pad(id: number, word: string, art: string | null): HTMLButtonElement {
-  const { kind } = currentTask(world);
-  const b = document.createElement('button');
-  b.dataset.id = String(id);
-  if (art && !usesSigns(kind)) {
-    const img = new Image(80, 80);
-    img.src = `/art/${art}.webp`;
-    img.alt = meaning(art, course.lang) || word;
-    b.append(img);
-  }
-  if (kind !== 'listen') b.append(word);
-  const choose = () => {
-    if (world.feedback || world.hook.phase !== 'idle') return;
-    picked = id;
-    fire = 'pick';
-  };
-  // pointerdown also works while another finger is moving the cat; click covers keyboards.
-  b.onpointerdown = choose;
-  b.onclick = (e) => e.detail === 0 && choose();
-  return b;
-}
-
-/** On touch screens without voice, the answers sit under the thumb and the hook aims itself. */
-function syncPads(): void {
-  const isShown = isTouch && !voiceOn;
-  const items = isShown ? world.ents.filter((e) => e.word !== BOMB).sort((a, b) => a.id - b.id) : [];
-  const key = `${world.index}:${items.map((e) => e.id).join()}`;
-  $('hud').classList.toggle('touch', isShown);
-  $('pads').classList.toggle('busy', world.hook.phase !== 'idle' || world.player.stun > 0);
-  if (key === shownPads) return;
-  shownPads = key;
-  $('pads').dataset.cols = items.some((e) => !e.sign) ? '4' : items.length > FEW_PADS ? '3' : '2';
-  $('pads').replaceChildren(...items.map((e) => pad(e.id, e.word, e.art)));
-}
-
 function syncHud(): void {
   if (world.index !== shownTask && world.index < world.tasks.length) showTask();
   const p = promptText();
@@ -146,7 +108,6 @@ function syncHud(): void {
   (($('bar').firstElementChild) as HTMLElement).style.transform = `scaleX(${done})`;
   $('bar').setAttribute('aria-valuenow', String(Math.round(done * 100)));
   syncFeedback();
-  syncPads();
 }
 
 function wordChips(): void {
@@ -222,6 +183,30 @@ function drawPickers(): void {
   text('goal', rival && isDuel() ? `${t.target} ${rival.score}` : '');
 }
 
+const MIC_STEPS = { ios: t.micIos, android: t.micAndroid, desktop: t.micDesktop } as const;
+function showMicHelp(message: string): void {
+  running = false;
+  voice.stop();
+  hush();
+  $('start').hidden = $('result').hidden = $('hud').hidden = true;
+  text('mic-text', message);
+  $('mic-help').hidden = false;
+}
+
+/** Asks for the microphone before every voice lesson, so the lesson never starts deaf. */
+async function startWithVoice(): Promise<void> {
+  unlockAudio(); // Must happen inside the tap, before waiting for the answer.
+  if (!canListen()) return showMicHelp(t.micBrowser);
+  const buttons = ['play-voice', 'mic-retry', 'next'].map((id) => $<HTMLButtonElement>(id));
+  buttons.forEach((b) => (b.disabled = true));
+  text('play-voice', t.allow);
+  const access = await requestMic(navigator.mediaDevices);
+  buttons.forEach((b) => (b.disabled = false));
+  text('play-voice', t.voice);
+  if (access === 'granted') return start(true);
+  showMicHelp(access === 'missing' ? t.micMissing : MIC_STEPS[platformOf(navigator.userAgent)]);
+}
+
 function start(useVoice: boolean): void {
   unlockAudio();
   voice.stop();
@@ -234,7 +219,7 @@ function start(useVoice: boolean): void {
   fire = picked = null;
   moveTo = null;
   running = true;
-  $('start').hidden = $('result').hidden = true;
+  $('start').hidden = $('result').hidden = $('mic-help').hidden = true;
   $('hud').hidden = false;
   text('goal', rival && isDuel() ? `${t.target} ${rival.score}` : '');
   $('mic').dataset.state = useVoice ? 'wait' : 'off';
@@ -245,6 +230,7 @@ function start(useVoice: boolean): void {
         speech: speech(),
         onHeard: (said) => isWaiting || text('heard', `${t.heard} “${said.slice(-18)}”`),
         onState: (s) => {
+          if (s === 'blocked') return showMicHelp(MIC_STEPS[platformOf(navigator.userAgent)]);
           voiceOn = s === 'listening';
           $('mic').dataset.state = s;
           text('heard', VOICE_TEXT[s]);
@@ -365,11 +351,13 @@ function bind(): void {
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
-  $('play-voice').onclick = () => start(true);
+  $('play-voice').onclick = $('mic-retry').onclick = () => void startWithVoice();
+  $('mic-skip').onclick = () => start(false);
   $('play-tap').onclick = () => start(false);
   $('next').onclick = () => {
     if (passed()) course = { ...course, lesson: (course.lesson + 1) % LESSONS.length };
-    start(wantsVoice);
+    if (wantsVoice) void startWithVoice();
+    else start(false);
   };
   $('sound').onclick = () => pronounce(currentTask(world).answer.join(' '), speech());
   $('sound').setAttribute('aria-label', t.repeat);

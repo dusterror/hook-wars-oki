@@ -13,7 +13,6 @@
     <div class="bar"><div id="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="hearts" role="img"></span></div>
     <div class="task"><button id="sound" type="button">🔊</button><img id="task-img" alt="" width="80" height="80"><div><small id="ask"></small><b id="prompt"></b><em id="meaning"></em></div></div>
     <div class="count"><b id="score">0</b> XP<small id="goal"></small></div>
-    <div id="pads" class="pads"></div>
     <div id="mic" class="mic"><i></i><span id="heard" aria-live="polite"></span></div>
     <div id="feedback" class="feedback" role="status" hidden><b id="fb-title"></b><span id="fb-text"></span></div>
   </div>
@@ -26,6 +25,12 @@
     <button id="play-voice" class="go" data-t="voice"></button>
     <button id="play-tap" class="plain" data-t="tap"></button>
     <p class="fine" data-t="fine"></p>
+  </section>
+  <section id="mic-help" class="panel result" role="alertdialog" aria-labelledby="mic-title" hidden>
+    <h2 id="mic-title" data-t="micTitle"></h2>
+    <p id="mic-text" class="mic-text"></p>
+    <button id="mic-retry" class="go" data-t="micRetry"></button>
+    <button id="mic-skip" class="plain" data-t="micSkip"></button>
   </section>
   <section id="result" class="panel result" hidden>
     <h2 id="result-title"></h2>

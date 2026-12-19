@@ -3,12 +3,12 @@
 // node tools/shots.mjs <url> <outdir>
 import { chromium } from 'playwright-core';
 const [url, out] = process.argv.slice(2);
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await chromium.launch({ channel: 'chrome', args: ['--use-fake-device-for-media-stream'] });
 const errors = [];
 const WORLD = { w: 1152, h: 2048 };
 
 async function lesson(name, query, viewport, useVoice, touchOnly = false, choose = []) {
-  const page = await browser.newPage({ viewport, hasTouch: touchOnly, isMobile: touchOnly });
+  const page = await browser.newPage({ viewport, hasTouch: touchOnly, isMobile: touchOnly, permissions: ['microphone'] });
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && errors.push(`${name}: ${m.text()}`));
   await page.clock.install();
@@ -20,6 +20,7 @@ async function lesson(name, query, viewport, useVoice, touchOnly = false, choose
   for (const label of choose) await page.getByRole('button', { name: label, exact: true }).click();
   await page.screenshot({ path: `${out}/${name}-start.png` });
   await page.click(useVoice ? '#play-voice' : '#play-tap');
+  await page.waitForSelector('#hud:not([hidden])');
   const box = await page.locator('#game').boundingBox();
   const seen = new Set();
   let spokeAt = 0;
@@ -36,7 +37,7 @@ async function lesson(name, query, viewport, useVoice, touchOnly = false, choose
     if (s.feedback || !s.idle || !s.at) continue;
     if (s.kind !== 'build' || s.built === 2) await shot(s.kind);
     const to = [box.x + (s.at.x / WORLD.w) * box.width, box.y + (s.at.y / WORLD.h) * box.height];
-    if (!useVoice || s.slip) await (touchOnly ? page.tap(`#pads [data-id="${s.id}"]`) : page.mouse.click(...to));
+    if (!useVoice || s.slip) await (touchOnly ? page.touchscreen.tap(to[0] + 12, to[1]) : page.mouse.click(...to));
     else if (s.built === 0 || turn - spokeAt > 30) {
       spokeAt = turn;
       // Phrases are said in one breath: the queue has to answer the rest.
@@ -60,11 +61,30 @@ async function lesson(name, query, viewport, useVoice, touchOnly = false, choose
   if (useVoice) console.log(name, 'recogniser language:', await page.evaluate(() => window.rec.lang));
   console.log(name, '|', await page.textContent('#result-title'), '| XP', await page.textContent('#result-score'), await page.textContent('#result-accuracy'), await page.textContent('#result-time'));
 }
+/** A refused microphone must lead to help, and "check again" must start the lesson. */
+async function refused() {
+  const page = await browser.newPage({ viewport: PHONE, permissions: ['microphone'] });
+  page.on('pageerror', (e) => errors.push(`refused: ${e.message}`));
+  await page.addInitScript(() => {
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    window.asked = 0;
+    navigator.mediaDevices.getUserMedia = (c) => (window.asked++ ? real(c) : Promise.reject(new DOMException('no', 'NotAllowedError')));
+    window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { this.onstart(); } abort() {} };
+  });
+  await page.goto(`${url}?lang=ru`, { waitUntil: 'networkidle' });
+  await page.click('#play-voice');
+  await page.waitForSelector('#mic-help:not([hidden])');
+  await page.screenshot({ path: `${out}/refused.png` });
+  await page.click('#mic-retry');
+  await page.waitForSelector('#hud:not([hidden])');
+  console.log('refused | help shown, then started | asked', await page.evaluate(() => window.asked));
+}
 const PHONE = { width: 390, height: 700 };
 const runs = await Promise.allSettled([
-  lesson('kk', '?lang=ru', PHONE, true, false, ['Қазақша', 'Начинающий']),
+  refused(),
+  lesson('en', '?lang=ru', PHONE, true, false, ['English', 'Начинающий']),
   lesson('es', '?lang=ru&beat=90&by=Aida&learn=es&level=1&lesson=1', PHONE, true),
-  lesson('pads', '?lang=ru', PHONE, false, true, ['Қазақша', 'Начинающий']),
+  lesson('touch', '?lang=ru', PHONE, false, true, ['English', 'Начинающий']),
 ]);
 console.log('errors:', errors, runs.filter((r) => r.status === 'rejected').map((r) => r.reason.message.slice(0, 400)));
 await browser.close();

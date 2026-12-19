@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { challengeUrl, readChallenge } from './challenge';
-import { LANGS, LESSONS, LEVELS, NAMES, PHRASES } from './content';
+import { ALL_LANGS, LANGS, LESSONS, LEVELS, NAMES, PHRASES } from './content';
 import { discard, hear, SILENCE, take } from './hearing';
 import { isPhrase, lessonTasks, MAX_ITEMS, options, type Course } from './lesson';
 import { fold, isSaid, tokens } from './words';
@@ -26,7 +26,7 @@ const answer = (w: World): World => {
   return wait(cur, 1.8);
 };
 const course: Course = { lang: 'en', level: 0, lesson: 0, canHear: true };
-const every = LANGS.flatMap((l) => LEVELS.flatMap((level) => LESSONS.map((_, lesson): Course => ({ lang: l.id, level, lesson, canHear: true }))));
+const every = ALL_LANGS.flatMap((l) => LEVELS.flatMap((level) => LESSONS.map((_, lesson): Course => ({ lang: l.id, level, lesson, canHear: true }))));
 const at = (index: number): World => Array.from({ length: index }).reduce<World>((w) => answer(w), createWorld(course, rng));
 
 describe('lesson', () => {
@@ -71,17 +71,17 @@ describe('lesson', () => {
     while (cur.hook.phase !== 'idle') cur = step(cur, 1 / 60, idle, rng);
     expect(cur.feedback?.right).toBe(true);
   });
-  test('an answer button hooks exactly its item, past the rival', () => {
+  test('a touched answer is hooked exactly, past the rival', () => {
     const w = at(5);
     const target = w.ents.find((e) => e.word === expected(w))!;
     let cur = step({ ...w, rival: { ...w.rival, x: (target.x + catHand(w.player.x).x) / 2, safe: 0, cool: 99 } }, 1 / 60, { ...idle, fire: 'pick', pick: target.id }, rng);
     while (cur.hook.phase !== 'idle') cur = step(cur, 1 / 60, idle, rng);
     expect(cur.feedback?.right).toBe(true);
   });
-  test('a tap on the edge of a board counts, and a tap on the river hits nothing', () => {
+  test('a tap beside a board counts, and a tap on the river hits nothing', () => {
     const w = at(3);
     const board = w.ents.find((e) => e.sign)!;
-    expect(targetAt(w, board.x + 160, board.y - 65)?.id).toBe(board.id);
+    expect(targetAt(w, board.x + 180, board.y - 65)?.id).toBe(board.id);
     expect(targetAt(w, 600, 1000)).toBeUndefined();
   });
   test('hooking a bomb costs a heart and stuns the cat', () => {
@@ -113,7 +113,7 @@ describe('lesson', () => {
 
 describe('content', () => {
   test('every phrase has the dictionary form once, no repeats, and fits the far bank', () => {
-    for (const { id } of LANGS) for (const word of LESSONS.flat()) for (const phrase of PHRASES[word]!) {
+    for (const { id } of ALL_LANGS) for (const word of LESSONS.flat()) for (const phrase of PHRASES[word]!) {
       const words = phrase[id].split(' ');
       expect(words, `${id}: ${phrase[id]}`).toContain(NAMES[word]![id]);
       expect(new Set(words.map(fold)).size, phrase[id]).toBe(words.length);
@@ -190,8 +190,12 @@ describe('voice queue', () => {
 });
 
 describe('challenge link', () => {
-  const sent = { score: 120, by: 'Aida', lesson: 1, lang: 'kk', level: 2 } as const;
+  const sent = { score: 120, by: 'Aida', lesson: 1, lang: 'es', level: 2 } as const;
   test('round-trips', () => expect(readChallenge(new URL(challengeUrl('https://x.dev/?a=1', sent)).search)).toEqual(sent));
+  test('only finished languages are offered, also through links', () => {
+    expect(LANGS.map((l) => l.id)).toEqual(['en', 'es']);
+    expect(readChallenge('?beat=5&learn=kk')?.lang).toBe('en');
+  });
   test('falls back on an unknown language or level', () => expect(readChallenge('?beat=5&learn=xx&level=9')).toMatchObject({ lang: 'en', level: 0 }));
   test('rejects bad scores', () => expect(['?beat=-1', '?beat=abc', '?beat=99999', ''].map(readChallenge)).toEqual([null, null, null, null]));
   test('strips markup from names', () => expect(readChallenge('?beat=1&by=<img>')?.by).toBe('img'));
